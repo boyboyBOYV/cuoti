@@ -959,7 +959,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       <div class="tile"><div class="n">${st.mastered}</div><div class="k">已掌握</div></div>`;
 
     const due = L.dueList(state.idx.questions, state.today);
-    state.visibleIds = due.map((q) => q.id);
+    if (state.tab === 'today') state.visibleIds = due.map((q) => q.id);
     if (!due.length) {
       $('#dueList').innerHTML = `<div class="empty"><div class="big">✓</div>今天没有到期错题<br><span class="tiny">按 D+1 / 3 / 7 / 14 / 30 的节奏，到了会自己冒出来</span></div>`;
     } else {
@@ -1006,11 +1006,11 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (state.moduleFilter) qs = qs.filter((q) => q.module === state.moduleFilter);
 
     if (!qs.length) {
-      state.visibleIds = [];
+      if (state.tab === 'list') state.visibleIds = [];
       $('#listBody').innerHTML = `<div class="empty"><div class="big">◻</div>这里还没有错题<br><span class="tiny">去「录入」页拍一道，或从设置里导入 JSON</span></div>`;
       return;
     }
-    state.visibleIds = qs.map((q) => q.id);
+    if (state.tab === 'list') state.visibleIds = qs.map((q) => q.id);
     $('#listBody').innerHTML = `<div class="tiny muted swipe-hint">长按可批量选择，右滑可直接删除，删错了点撤销</div>` + qs.map((q) => `
       <div class="swipe" data-swipe="${esc(q.id)}">
         <div class="swipe-act"><span>删除</span></div>
