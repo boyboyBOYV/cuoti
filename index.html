@@ -881,16 +881,19 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     `);
   }
 
+  const answerKey = (v) => String(v == null ? '' : v).trim().toUpperCase().replace(/[^A-D]/g, '');
+
   async function pickAnswer(k) {
     if (session.answered) return;
     const q = findQ(session.queue[session.pos]);
     if (!q) return;
     session.answered = true;
-    const right = String(q.correct_answer || '').trim().toUpperCase() === String(k).trim().toUpperCase();
+    const ca = answerKey(q.correct_answer);
+    const right = ca === answerKey(k);
     $$('.exam-opt').forEach((b) => {
       b.disabled = true;
       const v = b.dataset.pick;
-      const isRight = String(q.correct_answer || '').trim().toUpperCase() === String(v).toUpperCase();
+      const isRight = ca === answerKey(v);
       if (isRight) b.classList.add('ok');
       else if (v === k) b.classList.add('bad');
       else b.classList.add('dim');
