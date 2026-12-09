@@ -177,6 +177,7 @@ a { color: var(--blue); }
 
 .toast { position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px); background: #111418; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 14px; z-index: 40; opacity: 0; pointer-events: none; transition: all .22s ease; max-width: 86vw; text-align: center; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
+.toast-act { border: 0; background: transparent; color: #8FB0FF; font-weight: 700; font-size: 14px; padding: 0 0 0 8px; white-space: nowrap; }
 
 .hint { font-size: 12px; color: var(--muted); line-height: 1.55; margin-top: 6px; }
 .warn { font-size: 13px; color: var(--red); background: var(--red-weak); padding: 9px 11px; border-radius: 10px; margin-top: 8px; display: none; }
@@ -200,6 +201,39 @@ details.adv summary::-webkit-details-marker { display: none; }
 .note-row .input { flex: 1; }
 .note-list { margin-top: 8px; font-size: 13px; color: var(--sub); }
 .note-list div { padding: 6px 0; border-top: 1px dashed var(--line); }
+
+/* 右滑删除 */
+.swipe { position: relative; border-radius: 14px; overflow: hidden; margin-bottom: 8px; background: var(--red-weak); }
+.swipe .swipe-act { position: absolute; left: 0; top: 0; bottom: 0; width: 108px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--red); font-size: 13px; font-weight: 700; pointer-events: none; }
+.swipe .swipe-act span { font-size: 18px; line-height: 1; }
+.swipe > .item { position: relative; z-index: 1; margin-bottom: 0; touch-action: pan-y; will-change: transform; }
+.swipe > .item.dragging { transition: none; }
+.swipe > .item.settling { transition: transform .24s cubic-bezier(.32,.72,0,1); }
+.swipe-hint { margin: 2px 2px 8px; }
+
+/* 拍照框选 */
+.crop-wrap { position: fixed; inset: 0; z-index: 60; background: #0B0D10; display: none; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.crop-wrap.on { display: flex; }
+.crop-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; color: #F3F4F6; font-size: 16px; font-weight: 600; flex: 0 0 auto; }
+.crop-x { border: 0; background: transparent; color: #C3C7CE; font-size: 20px; line-height: 1; width: 40px; height: 40px; border-radius: 50%; }
+.crop-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 10px; overflow: hidden; }
+.crop-frame { position: relative; display: inline-block; line-height: 0; }
+.crop-frame img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.crop-box { position: absolute; border: 2px solid #5B8CFF; border-radius: 4px; box-shadow: 0 0 0 9999px rgba(0,0,0,.62); touch-action: none; cursor: move; }
+.crop-box i { position: absolute; width: 22px; height: 22px; background: transparent; }
+.crop-box i::after { content: ''; position: absolute; width: 12px; height: 12px; background: #5B8CFF; border-radius: 3px; }
+.crop-box i[data-h="tl"] { left: -12px; top: -12px; }
+.crop-box i[data-h="tl"]::after { left: 0; top: 0; }
+.crop-box i[data-h="tr"] { right: -12px; top: -12px; }
+.crop-box i[data-h="tr"]::after { right: 0; top: 0; }
+.crop-box i[data-h="bl"] { left: -12px; bottom: -12px; }
+.crop-box i[data-h="bl"]::after { left: 0; bottom: 0; }
+.crop-box i[data-h="br"] { right: -12px; bottom: -12px; }
+.crop-box i[data-h="br"]::after { right: 0; bottom: 0; }
+.crop-tip { flex: 0 0 auto; color: #8C929C; font-size: 12px; text-align: center; padding: 10px 16px 2px; }
+.crop-actions { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); }
+.crop-actions .btn { padding: 14px 16px; }
+.crop-actions .btn.ghost { color: #C3C7CE; border-color: #2A2E36; }
 </style>
 </head>
 <body>
@@ -354,6 +388,26 @@ details.adv summary::-webkit-details-marker { display: none; }
 <div class="sheet-wrap" id="sheetWrap">
   <div class="scrim" data-close></div>
   <div class="sheet" id="sheet"><div class="grabber"></div><div id="sheetBody"></div></div>
+</div>
+
+<div class="crop-wrap" id="cropWrap" aria-hidden="true">
+  <div class="crop-head">
+    <span>框选题目</span>
+    <button class="crop-x" id="cropCancel" aria-label="取消">✕</button>
+  </div>
+  <div class="crop-stage">
+    <div class="crop-frame" id="cropFrame">
+      <img id="cropImg" alt="">
+      <div class="crop-box" id="cropBox">
+        <i data-h="tl"></i><i data-h="tr"></i><i data-h="bl"></i><i data-h="br"></i>
+      </div>
+    </div>
+  </div>
+  <div class="crop-tip" id="cropTip">拖动方框只框题干和选项，识别更准更快</div>
+  <div class="crop-actions">
+    <button class="btn ghost" id="cropAll">整张图</button>
+    <button class="btn primary" id="cropOk">识别这块</button>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -666,12 +720,25 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   /* ---------- 基础 UI ---------- */
   let toastTimer = null;
-  function toast(msg) {
+  let toastAct = null;
+  function toast(msg, actionLabel, fn) {
     const t = $('#toast');
-    t.textContent = msg;
+    toastAct = fn || null;
+    t.innerHTML = esc(msg) + (actionLabel ? ` <button class="toast-act" id="toastAct">${esc(actionLabel)}</button>` : '');
+    t.style.pointerEvents = actionLabel ? 'auto' : 'none';
     t.classList.add('on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('on'), 2400);
+    toastTimer = setTimeout(() => {
+      t.classList.remove('on');
+      t.style.pointerEvents = 'none';
+      toastAct = null;
+    }, actionLabel ? 4200 : 2400);
+  }
+  function hideToast() {
+    clearTimeout(toastTimer);
+    $('#toast').classList.remove('on');
+    $('#toast').style.pointerEvents = 'none';
+    toastAct = null;
   }
 
   function openSheet(html) {
@@ -739,15 +806,20 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (!due.length) {
       $('#dueList').innerHTML = `<div class="empty"><div class="big">✓</div>今天没有到期错题<br><span class="tiny">按 D+1 / 3 / 7 / 14 / 30 的节奏，到了会自己冒出来</span></div>`;
     } else {
-      $('#dueList').innerHTML = `<button class="btn block primary start-all" id="btnStartAll">开始二刷（${due.length} 题）</button>` + due.map((q) => `
-        <button class="item" data-review="${esc(q.id)}">
-          <div class="l1">
-            <span class="mod">${esc(q.module)} · ${esc(q.question_type)}</span>
-            <span class="chip ${L.relativeLabel(q.next_review, state.today).startsWith('今天') ? 'amber' : 'red'}">${esc(L.relativeLabel(q.next_review, state.today))}</span>
-          </div>
-          <div class="q">${esc(q.question_text)}</div>
-          <div class="meta"><span>${esc(q.error_reason || '未说明')}</span><span>${esc(q.method || '无方法标注')}</span><span>第 ${(q.review_count || 0) + 1} 次复盘</span></div>
-        </button>`).join('');
+      $('#dueList').innerHTML = `<button class="btn block primary start-all" id="btnStartAll">开始二刷（${due.length} 题）</button>`
+        + `<div class="tiny muted swipe-hint">不想刷的题右滑一下即可删除</div>`
+        + due.map((q) => `
+        <div class="swipe" data-swipe="${esc(q.id)}">
+          <div class="swipe-act"><span>删除</span></div>
+          <button class="item" data-review="${esc(q.id)}">
+            <div class="l1">
+              <span class="mod">${esc(q.module)} · ${esc(q.question_type)}</span>
+              <span class="chip ${L.relativeLabel(q.next_review, state.today).startsWith('今天') ? 'amber' : 'red'}">${esc(L.relativeLabel(q.next_review, state.today))}</span>
+            </div>
+            <div class="q">${esc(q.question_text)}</div>
+            <div class="meta"><span>${esc(q.error_reason || '未说明')}</span><span>${esc(q.method || '无方法标注')}</span><span>第 ${(q.review_count || 0) + 1} 次复盘</span></div>
+          </button>
+        </div>`).join('');
     }
 
     $('#noteCount').textContent = state.notes.length ? `${state.notes.length} 条` : '';
@@ -779,15 +851,93 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       $('#listBody').innerHTML = `<div class="empty"><div class="big">◻</div>这里还没有错题<br><span class="tiny">去「录入」页拍一道，或从设置里导入 JSON</span></div>`;
       return;
     }
-    $('#listBody').innerHTML = qs.map((q) => `
-      <button class="item" data-detail="${esc(q.id)}">
-        <div class="l1">
-          <span class="mod">${esc(q.module)} · ${esc(q.question_type)}</span>
-          <span class="chip ${q.status === '已掌握' ? 'green' : 'amber'}">${esc(q.status)}</span>
-        </div>
-        <div class="q">${esc(q.question_text)}</div>
-        <div class="meta"><span>${esc(q.id)}</span><span>下次 ${esc(q.next_review)}</span><span>复盘 ${q.review_count || 0} 次</span></div>
-      </button>`).join('');
+    $('#listBody').innerHTML = `<div class="tiny muted swipe-hint">右滑可直接删除，删错了点撤销</div>` + qs.map((q) => `
+      <div class="swipe" data-swipe="${esc(q.id)}">
+        <div class="swipe-act"><span>删除</span></div>
+        <button class="item" data-detail="${esc(q.id)}">
+          <div class="l1">
+            <span class="mod">${esc(q.module)} · ${esc(q.question_type)}</span>
+            <span class="chip ${q.status === '已掌握' ? 'green' : 'amber'}">${esc(q.status)}</span>
+          </div>
+          <div class="q">${esc(q.question_text)}</div>
+          <div class="meta"><span>${esc(q.id)}</span><span>下次 ${esc(q.next_review)}</span><span>复盘 ${q.review_count || 0} 次</span></div>
+        </button>
+      </div>`).join('');
+  }
+
+  /* ---------- 删除（带撤销） ---------- */
+  let lastSwipeAt = 0;
+
+  async function deleteQuestion(id, withUndo) {
+    const idx = state.idx.questions.findIndex((q) => q.id === id);
+    if (idx < 0) return;
+    const q = state.idx.questions[idx];
+    state.idx.questions.splice(idx, 1);
+    if (state.currentId === id) closeSheet();
+    await DB.saveIndex(state.idx);
+    renderToday(); renderList(); renderNav(); renderTop();
+    const undo = async () => {
+      if (state.idx.questions.some((x) => x.id === q.id)) return;
+      state.idx.questions.splice(Math.min(idx, state.idx.questions.length), 0, q);
+      await DB.saveIndex(state.idx);
+      renderToday(); renderList(); renderNav(); renderTop();
+      toast('已撤销删除');
+    };
+    if (withUndo) toast('已删除 1 题', '撤销', undo);
+    else toast('已删除');
+  }
+
+  function wireSwipe() {
+    let st = null;
+    document.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const item = e.target.closest('.swipe > .item');
+      const wrap = item && item.parentElement;
+      if (!wrap || !wrap.dataset.swipe) return;
+      st = { item, id: wrap.dataset.swipe, x0: e.clientX, y0: e.clientY, dx: 0, on: false, pid: e.pointerId };
+    }, true);
+
+    document.addEventListener('pointermove', (e) => {
+      if (!st || e.pointerId !== st.pid) return;
+      const dx = e.clientX - st.x0;
+      const dy = e.clientY - st.y0;
+      if (!st.on) {
+        if (Math.abs(dx) < 10) return;
+        if (Math.abs(dy) > Math.abs(dx) || dx < 0) { st = null; return; }
+        st.on = true;
+        st.item.classList.remove('settling');
+        st.item.classList.add('dragging');
+      }
+      const v = Math.max(0, Math.min(dx, 132));
+      st.dx = v;
+      st.item.style.transform = `translateX(${v}px)`;
+    }, { passive: true });
+
+    const finish = (e) => {
+      if (!st || e.pointerId !== st.pid) return;
+      const s = st;
+      st = null;
+      if (!s.on) return;
+      lastSwipeAt = Date.now();
+      s.item.classList.remove('dragging');
+      s.item.classList.add('settling');
+      if (s.dx >= 88) {
+        s.item.style.transform = 'translateX(104%)';
+        setTimeout(() => deleteQuestion(s.id, true), 130);
+      } else {
+        s.item.style.transform = 'translateX(0)';
+      }
+    };
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', finish);
+
+    // 滑动结束后的那次 click 不能算点击，否则会误开详情
+    document.addEventListener('click', (e) => {
+      if (Date.now() - lastSwipeAt < 400 && !e.target.closest('.toast-act')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
   }
 
   /* ---------- 详情 / 二刷 ---------- */
@@ -1067,6 +1217,9 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   /* ---------- OCR ---------- */
   let pendingImage = null;
+  let ocrSeq = 0;
+  let ocrProgress = null;
+  let ocrWorkerPromise = null;
 
   function loadScript(src) {
     return new Promise((res, rej) => {
@@ -1076,39 +1229,231 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     });
   }
 
-  async function runOcr(file) {
+  // 引擎、核心、语言包全部本机托管：不再依赖 CDN，首次之后离线也能识别
+  function getOcrWorker() {
+    if (!ocrWorkerPromise) {
+      ocrWorkerPromise = (async () => {
+        const base = new URL('./tessjs', location.href).href.replace(/\/$/, '');
+        if (!window.Tesseract) await loadScript(base + '/tesseract.min.js');
+        const langPath = new URL('./tessdata', location.href).href.replace(/\/$/, '');
+        const worker = await window.Tesseract.createWorker('chi_sim', 1, {
+          langPath,
+          gzip: false,
+          workerPath: base + '/worker.min.js',
+          corePath: base + '/core',
+          logger: (m) => { if (m.status === 'recognizing text' && ocrProgress) ocrProgress(m.progress); }
+        });
+        await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+        return worker;
+      })().catch((e) => { ocrWorkerPromise = null; throw e; });
+    }
+    return ocrWorkerPromise;
+  }
+
+  function cleanOcr(t) {
+    let s = String(t || '').replace(/\r/g, '');
+    for (let i = 0; i < 3; i++) {
+      s = s.replace(/([\u4e00-\u9fa5])\s+([\u4e00-\u9fa5])/g, '$1$2');
+    }
+    s = s.replace(/\s+([，。；：、？！）】」])/g, '$1').replace(/([，。；：、？！（【「])\s+/g, '$1');
+    return s.replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  // 统一缩放约 1600px 宽，并做灰度 + 轻度对比度拉伸，兼顾清晰度与速度
+  function cropToCanvas(image, sx, sy, sw, sh) {
+    const scale = Math.min(3, Math.max(0.3, 1600 / Math.max(1, sw)));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(sw * scale));
+    cv.height = Math.max(1, Math.round(sh * scale));
+    const ctx = cv.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    try {
+      const id = ctx.getImageData(0, 0, cv.width, cv.height);
+      const d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const g = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114);
+        const v = Math.max(0, Math.min(255, (g - 128) * 1.45 + 138));
+        d[i] = d[i + 1] = d[i + 2] = v;
+      }
+      ctx.putImageData(id, 0, 0);
+    } catch (e) { /* 跨域或内存不足时退回原图 */ }
+    return cv;
+  }
+
+  function canvasToBlob(cv) {
+    return new Promise((resolve) => {
+      if (cv.toBlob) cv.toBlob((b) => resolve(b), 'image/png');
+      else resolve(null);
+    });
+  }
+
+  async function runOcr(blob) {
     const st = $('#ocrStatus');
     const img = $('#ocrImg');
-    const url = URL.createObjectURL(file);
-    img.src = url; img.classList.add('on');
-    pendingImage = file;
-    st.innerHTML = '<span class="spinner"></span> 正在识别文字…';
+    const seq = ++ocrSeq;
+    pendingImage = blob;
+    if (!blob) return;
+    img.src = URL.createObjectURL(blob);
+    img.classList.add('on');
+    const spin = (msg) => { st.innerHTML = '<span class="spinner"></span> ' + msg; };
+    spin('正在准备识别引擎…');
     try {
-      if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-      const res = await window.Tesseract.recognize(file, 'chi_sim', {
-        logger: (m) => { if (m.status === 'recognizing text') st.innerHTML = `<span class="spinner"></span> 识别中 ${Math.round(m.progress * 100)}%`; }
-      });
-      const text = (res.data.text || '').replace(/\n{3,}/g, '\n\n').trim();
-      if (!text) throw new Error('没识别出文字');
+      const worker = await getOcrWorker();
+      if (seq !== ocrSeq) return;
+      ocrProgress = (p) => { if (seq === ocrSeq) spin('识别中 ' + Math.round(p * 100) + '%'); };
+      const res = await worker.recognize(blob);
+      if (seq !== ocrSeq) return;
+      const text = cleanOcr(res && res.data && res.data.text);
+      if (!text) throw new Error('这块没识别出文字，重新框大一点试试');
       applyOcrText(text);
       st.textContent = '识别完成，请对照原图校对（分栏、选项最容易串行）';
       toast('识别完成，记得校对');
     } catch (e) {
-      st.textContent = '识别失败：' + (e.message || e) + '。可以改用相册“实况文本”复制粘贴。';
+      st.textContent = '识别失败：' + (e.message || e) + '。也可以改用相册「实况文本」复制粘贴。';
+    } finally {
+      ocrProgress = null;
     }
   }
 
+  const normLetter = (ch) => {
+    let c = ch;
+    const code = c.charCodeAt(0);
+    if (code >= 0xFF21 && code <= 0xFF3A) c = String.fromCharCode(code - 0xFEE0); // 全角 Ａ→A
+    return c.toUpperCase();
+  };
+
   function applyOcrText(text) {
     const lines = text.split('\n');
-    const optLines = {};
-    const rest = [];
-    lines.forEach((ln) => {
-      const m = ln.trim().match(/^([A-D])[.、．:：)）]\s*(.+)$/);
-      if (m) optLines[m[1]] = m[2].trim();
-      else rest.push(ln);
+    const opt = {};
+    const optLine = {};
+    const optRe = /^([A-Da-dＡ-Ｄ])[\s.、．:：,，)）]*([\s\S]+)$/;
+    lines.forEach((raw, i) => {
+      const t = raw.trim();
+      const m = t.match(optRe);
+      if (!m) return;
+      const L = normLetter(m[1]);
+      const content = m[2].trim().replace(/^[，。；、:：]\s*/, '');
+      if (content.length < 2 || opt[L]) return;
+      opt[L] = content;
+      optLine[L] = i;
     });
-    $('#fText').value = rest.join('\n').trim();
-    ABCD.forEach((k) => { if (optLines[k]) $('#f' + k).value = optLines[k]; });
+
+    // 漏识别字母的选项（常见：C． 被认成一个句点），夹在相邻两项之间时按顺序补回
+    ABCD.forEach((L, k) => {
+      if (opt[L]) return;
+      let p = k - 1;
+      while (p >= 0 && !opt[ABCD[p]]) p--;
+      let n = k + 1;
+      while (n < 4 && !opt[ABCD[n]]) n++;
+      const lo = p >= 0 ? optLine[ABCD[p]] : -1;
+      const hi = n < 4 ? optLine[ABCD[n]] : lines.length;
+      const used = Object.values(optLine);
+      const cand = [];
+      for (let i = lo + 1; i < hi; i++) {
+        if (used.indexOf(i) >= 0 || !lines[i]) continue;
+        const t = lines[i].trim().replace(/^[，。、．·:：;；]+/, '');
+        if (t.length >= 4) cand.push({ i, t });
+      }
+      if (cand.length === 1) { opt[L] = cand[0].t; optLine[L] = cand[0].i; }
+    });
+
+    const used = new Set(Object.values(optLine));
+    $('#fText').value = lines.filter((_, i) => !used.has(i)).join('\n').trim();
+    ABCD.forEach((k) => { if (opt[k]) $('#f' + k).value = opt[k]; });
+  }
+
+  /* ---------- 拍照框选 ---------- */
+  const crop = { url: null, active: false, frameW: 0, frameH: 0, box: { x: 0, y: 0, w: 0, h: 0 }, drag: null, file: null };
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  function drawCropBox() {
+    const b = $('#cropBox');
+    b.style.left = crop.box.x + 'px';
+    b.style.top = crop.box.y + 'px';
+    b.style.width = crop.box.w + 'px';
+    b.style.height = crop.box.h + 'px';
+  }
+
+  function openCrop(file) {
+    crop.file = file;
+    if (crop.url) URL.revokeObjectURL(crop.url);
+    crop.url = URL.createObjectURL(file);
+    const wrap = $('#cropWrap');
+    const img = $('#cropImg');
+    crop.active = true;
+    wrap.classList.add('on');
+    img.src = crop.url;
+    const boot = () => {
+      requestAnimationFrame(() => {
+        const frame = $('#cropFrame');
+        crop.frameW = frame.clientWidth;
+        crop.frameH = frame.clientHeight;
+        crop.box = { x: crop.frameW * 0.03, y: crop.frameH * 0.02, w: crop.frameW * 0.94, h: crop.frameH * 0.66 };
+        drawCropBox();
+      });
+    };
+    if (img.decode) img.decode().then(boot).catch(boot);
+    else img.onload = boot;
+  }
+
+  function closeCrop() {
+    crop.active = false;
+    crop.drag = null;
+    $('#cropWrap').classList.remove('on');
+    $('#cropTip').textContent = '拖动方框只框题干和选项，识别更准更快';
+  }
+
+  function cropAndRecognize(all) {
+    const img = $('#cropImg');
+    if (!crop.frameW || !crop.frameH || !img.naturalWidth) return;
+    if (all) crop.box = { x: 0, y: 0, w: crop.frameW, h: crop.frameH };
+    const sx = img.naturalWidth / crop.frameW;
+    const sy = img.naturalHeight / crop.frameH;
+    const cv = cropToCanvas(img, crop.box.x * sx, crop.box.y * sy, crop.box.w * sx, crop.box.h * sy);
+    closeCrop();
+    canvasToBlob(cv).then((blob) => { if (blob) runOcr(blob); });
+  }
+
+  function wireCrop() {
+    const box = $('#cropBox');
+    box.addEventListener('pointerdown', (e) => {
+      if (!crop.active) return;
+      const h = e.target.getAttribute('data-h');
+      crop.drag = { mode: h || 'move', x0: e.clientX, y0: e.clientY, box0: { ...crop.box }, id: e.pointerId };
+      if (e.target.setPointerCapture) { try { e.target.setPointerCapture(e.pointerId); } catch (err) {} }
+      e.preventDefault();
+    });
+    document.addEventListener('pointermove', (e) => {
+      const d = crop.drag;
+      if (!d || e.pointerId !== d.id) return;
+      const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+      const b0 = d.box0;
+      const MIN = 56;
+      let b;
+      if (d.mode === 'move') {
+        b = { x: clamp(b0.x + dx, 0, crop.frameW - b0.w), y: clamp(b0.y + dy, 0, crop.frameH - b0.h), w: b0.w, h: b0.h };
+      } else {
+        let l = b0.x, t = b0.y, r = b0.x + b0.w, bo = b0.y + b0.h;
+        if (d.mode.indexOf('l') >= 0) l = clamp(b0.x + dx, 0, r - MIN);
+        if (d.mode.indexOf('r') >= 0) r = clamp(b0.x + b0.w + dx, l + MIN, crop.frameW);
+        if (d.mode.indexOf('t') >= 0) t = clamp(b0.y + dy, 0, bo - MIN);
+        if (d.mode.indexOf('b') >= 0) bo = clamp(b0.y + b0.h + dy, t + MIN, crop.frameH);
+        b = { x: l, y: t, w: r - l, h: bo - t };
+      }
+      crop.box = b;
+      drawCropBox();
+      e.preventDefault();
+    }, { passive: false });
+    const end = (e) => { if (crop.drag && e.pointerId === crop.drag.id) crop.drag = null; };
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
+
+    $('#cropOk').addEventListener('click', () => cropAndRecognize(false));
+    $('#cropAll').addEventListener('click', () => cropAndRecognize(true));
+    $('#cropCancel').addEventListener('click', () => closeCrop());
   }
 
   /* ---------- AI ---------- */
@@ -1325,14 +1670,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       if (e.target.id === 'btnBackToday') { closeSheet(); setTab('today'); return; }
 
       const del = e.target.closest('[data-del]');
-      if (del) {
-        const id = del.dataset.del;
-        if (confirm('删除后不可恢复（原错题本里的 md 也不会再导出）。确定删除？')) {
-          state.idx.questions = state.idx.questions.filter((q) => q.id !== id);
-          DB.saveIndex(state.idx).then(() => { closeSheet(); toast('已删除'); renderList(); renderToday(); renderNav(); });
-        }
-        return;
-      }
+      if (del) { deleteQuestion(del.dataset.del, true); return; }
 
       const cp = e.target.closest('[data-copy]');
       if (cp) {
@@ -1383,11 +1721,19 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     $('#noteAdd').addEventListener('click', addNote);
     $('#noteInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') addNote(); });
 
-    $('#btnCam').addEventListener('click', () => $('#fileCam').click());
-    $('#btnAlbum').addEventListener('click', () => $('#fileAlbum').click());
+    $('#btnCam').addEventListener('click', () => { getOcrWorker().catch(() => {}); $('#fileCam').click(); });
+    $('#btnAlbum').addEventListener('click', () => { getOcrWorker().catch(() => {}); $('#fileAlbum').click(); });
     $('#btnPasteMode').addEventListener('click', () => { $('#fText').focus(); toast('粘贴题干后记得填模块和答案'); });
-    $('#fileCam').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) runOcr(f); e.target.value = ''; });
-    $('#fileAlbum').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) runOcr(f); e.target.value = ''; });
+    $('#fileCam').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) openCrop(f); e.target.value = ''; });
+    $('#fileAlbum').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) openCrop(f); e.target.value = ''; });
+    wireCrop();
+    wireSwipe();
+    $('#toast').addEventListener('click', (e) => {
+      if (!e.target.closest('#toastAct')) return;
+      const fn = toastAct;
+      hideToast();
+      if (fn) fn();
+    });
 
     $('#btnSave').addEventListener('click', onSaveClick);
     $('#btnAI').addEventListener('click', aiFill);
