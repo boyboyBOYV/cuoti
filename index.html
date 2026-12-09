@@ -142,6 +142,31 @@ a { color: var(--blue); }
 .opts div { padding: 6px 0; border-top: 1px dashed var(--line); font-size: 15px; }
 .opts div:first-child { border-top: 0; }
 .ans-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+
+/* 粉笔式作答 */
+.start-all { margin-bottom: 10px; }
+.exam-opts { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.exam-opt { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 12px 14px; font-size: 15px; line-height: 1.55; transition: background .12s ease, border-color .12s ease, opacity .12s ease; }
+.exam-opt .letter { flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%; background: var(--bg); color: var(--sub); font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.exam-opt .txt { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; }
+.exam-opt:active { transform: scale(.995); }
+.exam-opt.ok { border-color: var(--green); background: var(--green-weak); }
+.exam-opt.ok .letter { background: var(--green); color: #fff; }
+.exam-opt.bad { border-color: var(--red); background: var(--red-weak); }
+.exam-opt.bad .letter { background: var(--red); color: #fff; }
+.exam-opt.dim { opacity: .45; }
+.exam-opt:disabled { cursor: default; }
+.fb { border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
+.fb.ok { background: var(--green-weak); }
+.fb.bad { background: var(--red-weak); }
+.fb-t { font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
+.fb.ok .fb-t { color: var(--green); }
+.fb.bad .fb-t { color: var(--red); }
+.fb-s { margin-top: 3px; font-size: 14px; color: var(--text); }
+.fb-n { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.progress { font-size: 12px; color: var(--muted); background: var(--line); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.sheet-head .head-right { display: flex; align-items: center; gap: 8px; }
+.exam-opt + .exam-opt { margin-top: 0; }
 .kv { display: grid; grid-template-columns: 76px 1fr; gap: 6px 10px; font-size: 14px; }
 .kv .k { color: var(--muted); }
 .explain { white-space: pre-wrap; line-height: 1.62; font-size: 15px; }
@@ -714,7 +739,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (!due.length) {
       $('#dueList').innerHTML = `<div class="empty"><div class="big">✓</div>今天没有到期错题<br><span class="tiny">按 D+1 / 3 / 7 / 14 / 30 的节奏，到了会自己冒出来</span></div>`;
     } else {
-      $('#dueList').innerHTML = due.map((q) => `
+      $('#dueList').innerHTML = `<button class="btn block primary start-all" id="btnStartAll">开始二刷（${due.length} 题）</button>` + due.map((q) => `
         <button class="item" data-review="${esc(q.id)}">
           <div class="l1">
             <span class="mod">${esc(q.module)} · ${esc(q.question_type)}</span>
@@ -807,43 +832,143 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     `);
   }
 
-  function openReview(id) {
-    const q = findQ(id);
-    if (!q) return;
-    state.currentId = id;
+  /* ---------- 答题会话（粉笔式：选项作答 → 立刻判对错） ---------- */
+  const session = { queue: [], pos: 0, ok: 0, bad: 0, wrongIds: [], startAt: 0, answered: false };
+
+  const dueIds = () => L.dueList(state.idx.questions, state.today).map((q) => q.id);
+
+  function startReview(fromId) {
+    const ids = dueIds();
+    if (fromId) {
+      const i = ids.indexOf(fromId);
+      session.queue = i >= 0 ? ids.slice(i) : [fromId];
+    } else {
+      if (!ids.length) { toast('今天没有到期错题'); return; }
+      session.queue = ids;
+    }
+    session.pos = 0; session.ok = 0; session.bad = 0; session.wrongIds = [];
+    session.startAt = Date.now(); session.answered = false;
+    renderReview();
+  }
+
+  function explainBlock(q) {
+    return `<div class="kv">
+        <div class="k">错因</div><div>${esc(q.error_reason || '未说明')}${q.error_chain ? '（' + esc(q.error_chain) + '）' : ''}</div>
+        <div class="k">方法</div><div>${esc(q.method || '—')}${q.speed_note ? '｜' + esc(q.speed_note) : ''}</div>
+      </div>
+      <div class="explain" style="margin-top:10px">${esc(q.explanation || '（无解析）')}</div>
+      ${q.fix ? `<div class="hint"><b>下次固定动作：</b>${esc(q.fix)}</div>` : ''}`;
+  }
+
+  function renderReview() {
+    const q = findQ(session.queue[session.pos]);
+    if (!q) return finishSession();
+    state.currentId = q.id;
+    session.answered = false;
+    const keys = q.options ? Object.keys(q.options).filter((k) => q.options[k] != null && String(q.options[k]).trim()) : [];
+    const canPick = keys.length >= 2;
     openSheet(`
-      <div class="sheet-head"><div class="t">${esc(q.module)} · ${esc(q.question_type)}</div><button class="x" data-close>✕</button></div>
+      <div class="sheet-head">
+        <div class="t">${esc(q.module)} · ${esc(q.question_type)}</div>
+        <div class="head-right"><span class="progress">${session.pos + 1}/${session.queue.length}</span><button class="x" data-close>✕</button></div>
+      </div>
       <div class="card">
         <div class="qtext">${esc(q.question_text)}</div>
-        ${q.options && Object.keys(q.options).length ? `<div class="opts">${Object.entries(q.options).map(([k, v]) => `<div>${k}. ${esc(v)}</div>`).join('')}</div>` : ''}
+        ${canPick ? `<div class="exam-opts">${keys.map((k) => `<button class="exam-opt" data-pick="${esc(k)}"><span class="letter">${esc(k)}</span><span class="txt">${esc(q.options[k])}</span></button>`).join('')}</div>` : ''}
       </div>
-      <div id="revealBox"></div>
-      <button class="btn block primary" id="btnReveal">显示答案</button>
+      <div id="fb">${canPick ? '' : '<button class="btn block ghost" id="btnShowAns">看答案</button>'}</div>
+      <div class="hint" id="reviewTip" style="text-align:center">${canPick ? '选一个答案，立刻判对错' : '本题没有录选项，看答案后自评'}</div>
     `);
   }
 
-  function revealAnswer() {
-    const q = findQ(state.currentId);
+  async function pickAnswer(k) {
+    if (session.answered) return;
+    const q = findQ(session.queue[session.pos]);
     if (!q) return;
-    $('#revealBox').innerHTML = `<div class="card tight"><div class="ans-line"><span class="chip">正确答案 ${esc(q.correct_answer)}</span><span class="chip gray">我原先 ${esc(q.user_answer || '未作答')}</span></div><div class="hint">${esc((q.method || '') + (q.speed_note ? '｜' + q.speed_note : ''))}</div></div>`;
-    $('#btnReveal').outerHTML = `
-      <div class="btn-row">
-        <button class="btn green" data-result="correct">记得 / 答对</button>
-        <button class="btn danger" data-result="incorrect">不记得 / 答错</button>
-      </div>`;
+    session.answered = true;
+    const right = String(q.correct_answer || '').trim().toUpperCase() === String(k).trim().toUpperCase();
+    $$('.exam-opt').forEach((b) => {
+      b.disabled = true;
+      const v = b.dataset.pick;
+      const isRight = String(q.correct_answer || '').trim().toUpperCase() === String(v).toUpperCase();
+      if (isRight) b.classList.add('ok');
+      else if (v === k) b.classList.add('bad');
+      else b.classList.add('dim');
+    });
+    await settle(right ? 'correct' : 'incorrect', k);
   }
 
-  async function doReview(id, result) {
-    const q = findQ(id);
+  function showAnswerFallback() {
+    const q = findQ(session.queue[session.pos]);
+    if (!q) return;
+    $('#fb').innerHTML = `<div class="card tight"><div class="ans-line"><span class="chip">正确答案 ${esc(q.correct_answer)}</span><span class="chip gray">我原先 ${esc(q.user_answer || '未作答')}</span></div></div>
+      <div class="btn-row"><button class="btn green" data-self="correct">答对了</button><button class="btn danger" data-self="incorrect">答错了</button></div>`;
+    const tip = $('#reviewTip'); if (tip) tip.remove();
+  }
+
+  async function settle(result, picked) {
+    const q = findQ(session.queue[session.pos]);
     if (!q) return;
     const r = L.applyReview(q, result);
     await DB.saveIndex(state.idx);
-    closeSheet();
-    toast(r.status === '已掌握' ? `已掌握，退出到期队列（下次 ${r.next_review}）` : `下次复盘 ${r.next_review}（${r.interval_days} 天后）`);
-    renderToday(); renderNav(); renderTop();
-    if (state.tab === 'list') renderList();
-    if (state.tab === 'stats') renderStats();
-    state.currentId = null;
+    if (result === 'correct') session.ok += 1;
+    else { session.bad += 1; session.wrongIds.push(q.id); }
+    renderNav();
+    if (state.tab === 'today') renderToday();
+    const right = result === 'correct';
+    const last = session.pos + 1 >= session.queue.length;
+    const tip = $('#reviewTip'); if (tip) tip.remove();
+    $('#fb').innerHTML = `
+      <div class="fb ${right ? 'ok' : 'bad'}">
+        <div class="fb-t">${right ? '回答正确' : '回答错误'}</div>
+        <div class="fb-s">${right ? `正确答案 ${esc(q.correct_answer)}` : `${picked ? `你选了 ${esc(picked)}，` : ''}正确答案是 ${esc(q.correct_answer)}`}</div>
+        <div class="fb-n">下次复盘 ${esc(r.next_review)}（${r.interval_days} 天后）${q.status === '已掌握' ? ' · 已掌握，退出队列' : ''}</div>
+      </div>
+      ${right
+        ? `<details class="adv card tight"><summary>查看解析</summary>${explainBlock(q)}</details>`
+        : `<div class="card">${explainBlock(q)}</div>`}
+      <button class="btn block primary" id="btnNext">${last ? '完成本轮' : '下一题'}</button>
+      <div class="hint" style="text-align:center">${right ? '答对就过，间隔自动往后推' : '把解析过一遍，再进下一题'}</div>
+    `;
+  }
+
+  function nextQuestion() {
+    session.pos += 1;
+    if (session.pos >= session.queue.length) finishSession();
+    else renderReview();
+  }
+
+  function fmtDur(ms) {
+    const s = Math.max(1, Math.round(ms / 1000));
+    return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
+  }
+
+  function finishSession() {
+    const total = session.ok + session.bad;
+    const acc = total ? Math.round((session.ok / total) * 100) : 0;
+    const wrong = session.wrongIds.map((id) => findQ(id)).filter(Boolean);
+    openSheet(`
+      <div class="sheet-head"><div class="t">本轮结束</div><button class="x" data-close>✕</button></div>
+      <div class="card">
+        <div class="hero">
+          <div class="tile"><div class="n">${total}</div><div class="k">答题数</div></div>
+          <div class="tile accent"><div class="n">${session.ok}</div><div class="k">答对</div></div>
+          <div class="tile hot"><div class="n">${session.bad}</div><div class="k">答错</div></div>
+        </div>
+        <div class="kv" style="margin-top:12px">
+          <div class="k">正确率</div><div>${acc}%</div>
+          <div class="k">用时</div><div>${fmtDur(Date.now() - session.startAt)}</div>
+        </div>
+      </div>
+      ${wrong.length
+        ? `<div class="h2"><span>本轮错题</span></div>` + wrong.map((q) => `
+          <button class="item" data-detail="${esc(q.id)}">
+            <div class="l1"><span class="mod">${esc(q.module)} · ${esc(q.question_type)}</span><span class="chip amber">明天再刷</span></div>
+            <div class="q">${esc(q.question_text)}</div>
+          </button>`).join('')
+        : '<div class="hint" style="text-align:center">全对，到期队列清空。</div>'}
+      <button class="btn block primary" id="btnBackToday" style="margin-top:8px">回到今日</button>
+    `);
   }
 
   /* ---------- 录入 ---------- */
@@ -1178,14 +1303,23 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       const tabBtn = e.target.closest('[data-tab]');
       if (tabBtn) { setTab(tabBtn.dataset.tab); return; }
 
+      if (e.target.id === 'btnStartAll') { startReview(''); return; }
+
       const rev = e.target.closest('[data-review]');
-      if (rev) { openReview(rev.dataset.review); return; }
+      if (rev) { startReview(rev.dataset.review); return; }
 
       const det = e.target.closest('[data-detail]');
       if (det) { openDetail(det.dataset.detail); return; }
 
-      const res = e.target.closest('[data-result]');
-      if (res) { doReview(state.currentId, res.dataset.result); return; }
+      const opt = e.target.closest('.exam-opt');
+      if (opt) { pickAnswer(opt.dataset.pick); return; }
+
+      const self = e.target.closest('[data-self]');
+      if (self) { settle(self.dataset.self, ''); return; }
+
+      if (e.target.id === 'btnShowAns') { showAnswerFallback(); return; }
+      if (e.target.id === 'btnNext') { nextQuestion(); return; }
+      if (e.target.id === 'btnBackToday') { closeSheet(); setTab('today'); return; }
 
       const del = e.target.closest('[data-del]');
       if (del) {
@@ -1204,8 +1338,13 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
         return;
       }
 
-      if (e.target.closest('[data-close]')) { closeSheet(); return; }
-      if (e.target.id === 'btnReveal') { revealAnswer(); return; }
+      if (e.target.closest('[data-close]')) {
+        closeSheet();
+        if (state.tab === 'today') renderToday();
+        if (state.tab === 'list') renderList();
+        renderNav(); renderTop();
+        return;
+      }
 
       // 列表筛选
       const sBtn = e.target.closest('#listStatusSeg button');
