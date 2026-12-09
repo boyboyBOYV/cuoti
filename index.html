@@ -1365,7 +1365,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   /* ---------- 拍照框选 ---------- */
-  const crop = { url: null, active: false, frameW: 0, frameH: 0, box: { x: 0, y: 0, w: 0, h: 0 }, drag: null, file: null };
+  const crop = { url: null, active: false, ready: false, frameW: 0, frameH: 0, box: { x: 0, y: 0, w: 0, h: 0 }, drag: null, file: null };
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -1384,6 +1384,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const wrap = $('#cropWrap');
     const img = $('#cropImg');
     crop.active = true;
+    crop.ready = false;
     wrap.classList.add('on');
     img.src = crop.url;
     const boot = () => {
@@ -1391,7 +1392,9 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
         const frame = $('#cropFrame');
         crop.frameW = frame.clientWidth;
         crop.frameH = frame.clientHeight;
+        if (!crop.frameW || !crop.frameH) { setTimeout(boot, 80); return; }
         crop.box = { x: crop.frameW * 0.03, y: crop.frameH * 0.02, w: crop.frameW * 0.94, h: crop.frameH * 0.66 };
+        crop.ready = true;
         drawCropBox();
       });
     };
@@ -1408,7 +1411,10 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   function cropAndRecognize(all) {
     const img = $('#cropImg');
-    if (!crop.frameW || !crop.frameH || !img.naturalWidth) return;
+    if (!crop.ready || !crop.frameW || !crop.frameH || !img.naturalWidth) {
+      toast('图片还在加载，稍等一下再点');
+      return;
+    }
     if (all) crop.box = { x: 0, y: 0, w: crop.frameW, h: crop.frameH };
     const sx = img.naturalWidth / crop.frameW;
     const sy = img.naturalHeight / crop.frameH;
