@@ -234,6 +234,19 @@ details.adv summary::-webkit-details-marker { display: none; }
 .crop-actions { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); }
 .crop-actions .btn { padding: 14px 16px; }
 .crop-actions .btn.ghost { color: #C3C7CE; border-color: #2A2E36; }
+
+/* 模型选择 */
+.btn.sm { padding: 10px 12px; font-size: 14px; border-radius: 10px; white-space: nowrap; }
+.model-row { display: flex; gap: 8px; align-items: stretch; }
+.model-row .input { flex: 1; min-width: 0; }
+.model-tools { display: flex; align-items: center; gap: 10px; margin-top: 7px; flex-wrap: wrap; }
+.linkbtn { border: 0; background: transparent; color: var(--blue); font-size: 13px; padding: 0; }
+.model-list { margin-bottom: 6px; }
+.model-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: 0; background: var(--card); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; box-shadow: var(--shadow); }
+.model-item .mid { font-size: 14px; font-weight: 600; word-break: break-all; }
+.model-item .cur { font-size: 11px; color: var(--green); background: var(--green-weak); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.model-item:active { transform: scale(.995); }
+.model-empty { color: var(--muted); font-size: 13px; padding: 18px 4px; text-align: center; }
 </style>
 </head>
 <body>
@@ -349,7 +362,17 @@ details.adv summary::-webkit-details-marker { display: none; }
           <div class="seg" id="apiPresets"></div>
         </div>
         <div class="field"><label>Base URL</label><input class="input" id="apiBase" placeholder="https://api.deepseek.com/v1" autocapitalize="off" spellcheck="false"></div>
-        <div class="field"><label>模型</label><input class="input" id="apiModel" placeholder="deepseek-chat" autocapitalize="off" spellcheck="false"></div>
+        <div class="field">
+          <label>模型</label>
+          <div class="model-row">
+            <input class="input" id="apiModel" placeholder="点「选择」挑一个，或直接填" autocapitalize="off" spellcheck="false">
+            <button class="btn ghost sm" id="btnModelPick">选择</button>
+          </div>
+          <div class="model-tools">
+            <button class="linkbtn" id="btnFetchModels">从接口拉取模型列表</button>
+            <span class="hint" id="modelMsg" style="margin:0"></span>
+          </div>
+        </div>
         <div class="field" style="margin-bottom:0"><label>API Key（只存本机）</label><input class="input" id="apiKey" placeholder="sk-..." type="password" autocapitalize="off" spellcheck="false"></div>
         <div class="btn-row" style="margin-top:12px">
           <button class="btn ghost" id="btnApiSave">保存</button>
@@ -1659,6 +1682,86 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     $('#apiModel').value = cfg.model;
     $('#apiKey').value = cfg.key;
     $('#apiPresets').innerHTML = PRESETS.map(([n, b, m]) => `<button data-preset="${esc(n)}">${esc(n)}</button>`).join('');
+    $('#modelMsg').textContent = cfg.model ? '当前：' + cfg.model : '未选择模型';
+  }
+
+  /* ---------- 模型选择 ---------- */
+  const MODEL_CACHE_KEY = 'cuoti.models';
+
+  function apiForm() {
+    return {
+      base: $('#apiBase').value.trim().replace(/\/$/, ''),
+      model: $('#apiModel').value.trim(),
+      key: $('#apiKey').value.trim()
+    };
+  }
+
+  function readModelCache() {
+    try {
+      const v = JSON.parse(localStorage.getItem(MODEL_CACHE_KEY) || '{}');
+      return v && typeof v === 'object' ? v : {};
+    } catch (e) { return {}; }
+  }
+
+  function writeModelCache(m) {
+    try { localStorage.setItem(MODEL_CACHE_KEY, JSON.stringify(m)); } catch (e) { /* 存不下就算了 */ }
+  }
+
+  function modelCandidates(extra) {
+    const base = $('#apiBase').value.trim().replace(/\/$/, '');
+    const known = /deepseek\.com/i.test(base) ? ['deepseek-chat', 'deepseek-reasoner'] : [];
+    const cur = $('#apiModel').value.trim();
+    const cached = readModelCache()[base] || [];
+    return Array.from(new Set([...(extra || []), ...cached, ...known, cur].filter(Boolean)));
+  }
+
+  function setModelMsg(t) {
+    const el = $('#modelMsg');
+    if (el) el.textContent = t || '';
+  }
+
+  function openModelPicker(extra) {
+    const list = modelCandidates(extra);
+    const cur = $('#apiModel').value.trim();
+    const body = list.length
+      ? list.map((m) => `<button class="model-item" data-model-pick="${esc(m)}"><span class="mid">${esc(m)}</span>${m === cur ? '<span class="cur">当前</span>' : ''}</button>`).join('')
+      : '<div class="model-empty">还没有可选列表，先点「从接口拉取模型列表」，或手动输入模型名</div>';
+    openSheet(`
+      <div class="sheet-head"><div class="t">选择模型</div><button class="x" data-close>✕</button></div>
+      <div class="hint" style="margin:0 0 10px">点一项即切换并保存；列表来自你账号的接口时最准</div>
+      ${body}
+      <button class="btn block ghost" id="btnModelManual">手动输入模型名</button>`);
+  }
+
+  function pickModel(id) {
+    $('#apiModel').value = id;
+    saveApi(apiForm());
+    closeSheet();
+    setModelMsg('当前：' + id);
+    toast('已选择模型：' + id);
+  }
+
+  async function fetchModels() {
+    const f = apiForm();
+    if (!f.base) { toast('先填 Base URL'); return; }
+    setModelMsg('正在拉取模型列表…');
+    try {
+      const res = await fetch(f.base + '/models', { headers: f.key ? { Authorization: 'Bearer ' + f.key } : {} });
+      if (!res.ok) throw new Error(res.status + ' ' + (await res.text()).slice(0, 80));
+      const j = await res.json();
+      const arr = (j.data || j.models || []).map((x) => x && (x.id || x.name || x.model)).filter(Boolean);
+      if (!arr.length) throw new Error('接口没有返回模型');
+      const c = readModelCache();
+      c[f.base] = arr;
+      writeModelCache(c);
+      setModelMsg('已拉取 ' + arr.length + ' 个模型');
+      openModelPicker(arr);
+    } catch (e) {
+      const m = String(e.message || e);
+      setModelMsg('拉取失败：' + m.slice(0, 70));
+      openModelPicker();
+      toast(/Failed to fetch|NetworkError|Load failed|fetch/i.test(m) ? '这家接口可能不允许网页直连，手动输入模型名即可' : '拉取失败，可手动输入模型名');
+    }
   }
 
   function wire() {
@@ -1666,6 +1769,16 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     document.addEventListener('click', (e) => {
       const tabBtn = e.target.closest('[data-tab]');
       if (tabBtn) { setTab(tabBtn.dataset.tab); return; }
+
+      const mp = e.target.closest('[data-model-pick]');
+      if (mp) { pickModel(mp.dataset.modelPick); return; }
+
+      if (e.target.id === 'btnModelManual') {
+        closeSheet();
+        $('#apiModel').focus();
+        toast('直接改输入框里的模型名，改完点保存');
+        return;
+      }
 
       if (e.target.id === 'btnStartAll') { startReview(''); return; }
 
@@ -1729,10 +1842,14 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       if (pBtn) {
         const p = PRESETS.find((x) => x[0] === pBtn.dataset.preset);
         $('#apiBase').value = p[1]; $('#apiModel').value = p[2];
+        setModelMsg(p[2] ? '当前：' + p[2] : '未选择模型');
         $$('#apiPresets button').forEach((b) => b.classList.toggle('on', b === pBtn));
         return;
       }
     });
+
+    $('#btnModelPick').addEventListener('click', () => openModelPicker());
+    $('#btnFetchModels').addEventListener('click', fetchModels);
 
     $('#noteAdd').addEventListener('click', addNote);
     $('#noteInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') addNote(); });
@@ -1768,7 +1885,9 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     });
 
     $('#btnApiSave').addEventListener('click', () => {
-      saveApi({ base: $('#apiBase').value.trim(), model: $('#apiModel').value.trim(), key: $('#apiKey').value.trim() });
+      const f = apiForm();
+      saveApi(f);
+      setModelMsg(f.model ? '当前：' + f.model : '未选择模型');
       toast('接口配置已保存');
     });
     $('#btnApiTest').addEventListener('click', async () => {
