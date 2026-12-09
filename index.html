@@ -45,7 +45,6 @@ html, body { margin: 0; padding: 0; }
 body {
   background: var(--bg); color: var(--text);
   font: 16px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
-  padding-top: env(safe-area-inset-top);
   -webkit-font-smoothing: antialiased;
 }
 button, input, textarea, select { font: inherit; color: inherit; }
@@ -53,7 +52,7 @@ button { cursor: pointer; }
 a { color: var(--blue); }
 
 .app { max-width: 720px; margin: 0 auto; padding: 0 16px 104px; }
-.topbar { position: sticky; top: 0; z-index: 5; background: linear-gradient(var(--bg) 72%, transparent); padding: 10px 0 12px; }
+.topbar { position: sticky; top: 0; z-index: 5; background: linear-gradient(var(--bg) 72%, transparent); padding: calc(10px + env(safe-area-inset-top)) 0 12px; }
 .topbar h1 { margin: 0; font-size: 26px; letter-spacing: -.02em; }
 .topbar .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
 
