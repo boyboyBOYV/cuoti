@@ -525,7 +525,7 @@ body.selecting .toast { bottom: calc(142px + env(safe-area-inset-bottom)); }
           <button class="btn ghost" id="btnAlbum">相册选图</button>
           <button class="btn ghost" id="btnPasteMode">粘贴文本</button>
         </div>
-        <div class="tiny muted" id="ocrStatus" style="margin-top:8px">拍照后自动识别，识别不准就直接改字或粘贴实况文本。</div>
+        <div class="tiny muted" id="ocrStatus" style="margin-top:8px">拍照后自动识别；红蓝笔圈画会自动清理。手写体请只框印刷题干。</div>
         <img class="thumb" id="ocrImg" alt="">
       </div>
 
@@ -1692,8 +1692,106 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     return s.replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  // 统一缩放约 1600px 宽，并做灰度 + 轻度对比度拉伸，兼顾清晰度与速度
-  function cropToCanvas(image, sx, sy, sw, sh) {
+  // 红/蓝笔、荧光笔这类高彩度笔迹会把字压断；只在彩度明显时擦除，避免误伤彩色印刷
+  function isColoredInk(r, g, b) {
+    const mx = Math.max(r, g, b);
+    const mn = Math.min(r, g, b);
+    return mx - mn > 48 && mx > 65 && mn < 210;
+  }
+
+  function otsuThreshold(d) {
+    const hist = new Array(256).fill(0);
+    for (let i = 0; i < d.length; i += 4) {
+      const v = Math.max(0, Math.min(255, Math.round(d[i])));
+      hist[v]++;
+    }
+    const total = d.length / 4;
+    let sum = 0;
+    for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let wB = 0, sumB = 0, best = -1, threshold = 127;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t];
+      if (!wB) continue;
+      const wF = total - wB;
+      if (!wF) break;
+      sumB += t * hist[t];
+      const mB = sumB / wB;
+      const mF = (sum - sumB) / wF;
+      const between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > best) { best = between; threshold = t; }
+    }
+    return threshold;
+  }
+
+  // 用局部平均亮度压平阴影、光照不均，再把灰度二值化
+  function normalizeBackground(d, w, h) {
+    const sums = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) {
+      let row = 0;
+      const off = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        row += d[off + x * 4];
+        sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + row;
+      }
+    }
+    const radius = Math.max(10, Math.round(Math.min(w, h) * 0.04));
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - radius), y1 = Math.min(h, y + radius + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - radius), x1 = Math.min(w, x + radius + 1);
+        const sum = sums[y1 * (w + 1) + x1] - sums[y0 * (w + 1) + x1]
+          - sums[y1 * (w + 1) + x0] + sums[y0 * (w + 1) + x0];
+        const area = (x1 - x0) * (y1 - y0);
+        const mean = sum / area;
+        const i = (y * w + x) * 4;
+        const v = Math.max(0, Math.min(255, 255 - (mean - d[i]) * 1.55));
+        d[i] = d[i + 1] = d[i + 2] = v;
+      }
+    }
+  }
+
+  // 去掉横贯整行的表格线/长下划线；普通汉字笔画不会连续这么长
+  function removeLongRuns(d, w, h) {
+    const minH = Math.max(80, Math.round(w * 0.18));
+    const minV = Math.max(80, Math.round(h * 0.12));
+    for (let y = 0; y < h; y++) {
+      let start = -1;
+      for (let x = 0; x <= w; x++) {
+        const dark = x < w && d[(y * w + x) * 4] < 128;
+        if (dark && start < 0) start = x;
+        if ((!dark || x === w) && start >= 0) {
+          const len = x - start;
+          if (len >= minH && len <= w * 0.98) {
+            for (let k = start; k < x; k++) {
+              const i = (y * w + k) * 4;
+              d[i] = d[i + 1] = d[i + 2] = 255;
+            }
+          }
+          start = -1;
+        }
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let start = -1;
+      for (let y = 0; y <= h; y++) {
+        const dark = y < h && d[(y * w + x) * 4] < 128;
+        if (dark && start < 0) start = y;
+        if ((!dark || y === h) && start >= 0) {
+          const len = y - start;
+          if (len >= minV && len <= h * 0.98) {
+            for (let k = start; k < y; k++) {
+              const i = (k * w + x) * 4;
+              d[i] = d[i + 1] = d[i + 2] = 255;
+            }
+          }
+          start = -1;
+        }
+      }
+    }
+  }
+
+  // 统一缩放约 1600px 宽；base 保留印刷灰度，deink 擦彩笔 + 压平光照 + 二值化
+  function cropToCanvas(image, sx, sy, sw, sh, mode) {
     const scale = Math.min(3, Math.max(0.3, 1600 / Math.max(1, sw)));
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.round(sw * scale));
@@ -1702,17 +1800,41 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(image, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    let coloredRatio = 0;
     try {
       const id = ctx.getImageData(0, 0, cv.width, cv.height);
       const d = id.data;
+      let colored = 0;
       for (let i = 0; i < d.length; i += 4) {
-        const g = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114);
-        const v = Math.max(0, Math.min(255, (g - 128) * 1.45 + 138));
-        d[i] = d[i + 1] = d[i + 2] = v;
+        if (isColoredInk(d[i], d[i + 1], d[i + 2])) colored++;
+      }
+      coloredRatio = colored / (cv.width * cv.height);
+      for (let i = 0; i < d.length; i += 4) {
+        // 去圈画版本取 RGB 最大通道：红/蓝/绿笔在各自通道里接近纸白，黑字仍然最暗
+        const g = mode === 'deink'
+          ? Math.max(d[i], d[i + 1], d[i + 2])
+          : (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114);
+        d[i] = d[i + 1] = d[i + 2] = g;
+      }
+      if (mode === 'deink') {
+        normalizeBackground(d, cv.width, cv.height);
+      }
+      if (mode === 'deink') {
+        const threshold = otsuThreshold(d);
+        for (let i = 0; i < d.length; i += 4) {
+          const v = d[i] <= threshold ? 0 : 255;
+          d[i] = d[i + 1] = d[i + 2] = v;
+        }
+        removeLongRuns(d, cv.width, cv.height);
+      } else {
+        for (let i = 0; i < d.length; i += 4) {
+          const v = Math.max(0, Math.min(255, (d[i] - 128) * 1.45 + 138));
+          d[i] = d[i + 1] = d[i + 2] = v;
+        }
       }
       ctx.putImageData(id, 0, 0);
     } catch (e) { /* 跨域或内存不足时退回原图 */ }
-    return cv;
+    return { canvas: cv, coloredRatio };
   }
 
   function canvasToBlob(cv) {
@@ -1722,13 +1844,45 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     });
   }
 
-  async function runOcr(blob) {
+  function ocrConfidence(data) {
+    if (data && typeof data.confidence === 'number') return data.confidence;
+    const words = (data && data.words) || [];
+    if (!words.length) return 0;
+    return words.reduce((sum, w) => sum + (Number(w.confidence) || 0), 0) / words.length;
+  }
+
+  function optionLineCount(text) {
+    return (text.match(/^[A-Da-dＡ-Ｄ][\s.、．:：,，)）]+/gm) || []).length;
+  }
+
+  function ocrScore(r) {
+    const t = r.text || '';
+    const chars = t.replace(/\s/g, '').length;
+    const cjk = (t.match(/[\u4e00-\u9fa5]/g) || []).length;
+    const junk = (t.match(/[^\u4e00-\u9fa5A-Za-z0-9，。；：、？！（）【】《》〈〉“”‘’\-—…·\s]/g) || []).length;
+    const opts = optionLineCount(t);
+    return (Number(r.confidence) || 0) + Math.min(14, chars * 0.15) + Math.min(10, cjk * 0.2)
+      + Math.min(8, opts * 2) - junk * 3;
+  }
+
+  async function recognizeBlob(worker, blob) {
+    const res = await worker.recognize(blob);
+    return {
+      text: cleanOcr(res && res.data && res.data.text),
+      confidence: ocrConfidence(res && res.data)
+    };
+  }
+
+  async function runOcr(image, sx, sy, sw, sh) {
     const st = $('#ocrStatus');
     const img = $('#ocrImg');
     const seq = ++ocrSeq;
-    pendingImage = blob;
-    if (!blob) return;
-    img.src = URL.createObjectURL(blob);
+    if (!image) return;
+    const basePrep = cropToCanvas(image, sx, sy, sw, sh, 'base');
+    const baseBlob = await canvasToBlob(basePrep.canvas);
+    if (!baseBlob) return;
+    pendingImage = baseBlob;
+    img.src = URL.createObjectURL(baseBlob);
     img.classList.add('on');
     const spin = (msg) => { st.innerHTML = '<span class="spinner"></span> ' + msg; };
     spin('正在准备识别引擎…');
@@ -1736,13 +1890,40 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       const worker = await getOcrWorker();
       if (seq !== ocrSeq) return;
       ocrProgress = (p) => { if (seq === ocrSeq) spin('识别中 ' + Math.round(p * 100) + '%'); };
-      const res = await worker.recognize(blob);
+      const base = await recognizeBlob(worker, baseBlob);
       if (seq !== ocrSeq) return;
-      const text = cleanOcr(res && res.data && res.data.text);
-      if (!text) throw new Error('这块没识别出文字，重新框大一点试试');
-      applyOcrText(text);
-      st.textContent = '识别完成，请对照原图校对（分栏、选项最容易串行）';
-      toast('识别完成，记得校对');
+      let best = base;
+      let enhanced = false;
+      let alt = null;
+
+      // 彩笔圈画占比明显、或第一遍置信度低时，再跑一遍去圈画版本
+      const shouldTry = !base.text || base.confidence < 84 || basePrep.coloredRatio >= 0.008
+        || optionLineCount(base.text) < 4;
+      if (shouldTry) {
+        spin('正在清理圈画并重试…');
+        const altPrep = cropToCanvas(image, sx, sy, sw, sh, 'deink');
+        const altBlob = await canvasToBlob(altPrep.canvas);
+        if (altBlob && seq === ocrSeq) {
+          alt = await recognizeBlob(worker, altBlob);
+          if (seq !== ocrSeq) return;
+          // 圈画最容易把某个选项整行吞掉；四行齐全优先，置信度只差几分时也选它
+          if (optionLineCount(alt.text) > optionLineCount(base.text) && optionLineCount(alt.text) >= 3) {
+            best = alt; enhanced = true;
+          } else if (ocrScore(alt) > ocrScore(base) + 2) {
+            best = alt; enhanced = true;
+          }
+        }
+      }
+
+      if (!best.text) throw new Error('这块没识别出文字，重新框大一点试试');
+      applyOcrText(best.text);
+      const low = best.confidence > 0 && best.confidence < 58;
+      st.textContent = low
+        ? '识别完成，但置信度偏低：手写体本地 OCR 不擅长，建议只框印刷题干，或改用相册「实况文本」复制粘贴。'
+        : (enhanced
+          ? '识别完成（已自动清理红蓝笔圈画），请对照原图校对。'
+          : '识别完成，请对照原图校对（分栏、选项最容易串行）');
+      toast(enhanced ? '已清理圈画并识别，记得校对' : '识别完成，记得校对');
     } catch (e) {
       st.textContent = '识别失败：' + (e.message || e) + '。也可以改用相册「实况文本」复制粘贴。';
     } finally {
@@ -1761,6 +1942,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const lines = text.split('\n');
     const opt = {};
     const optLine = {};
+    const candidates = [];
     const optRe = /^([A-Da-dＡ-Ｄ])[\s.、．:：,，)）]*([\s\S]+)$/;
     lines.forEach((raw, i) => {
       const t = raw.trim();
@@ -1768,10 +1950,22 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       if (!m) return;
       const L = normLetter(m[1]);
       const content = m[2].trim().replace(/^[，。；、:：]\s*/, '');
-      if (content.length < 2 || opt[L]) return;
+      if (content.length < 2) return;
+      candidates.push({ L, content, i });
+      if (opt[L]) return;
       opt[L] = content;
       optLine[L] = i;
     });
+
+    // 选项只有四行时，按物理顺序 A/B/C/D 兜底：OCR 常把 B 认成 D、把 C 认成 O
+    if (candidates.length === 4) {
+      const labels = candidates.map((c) => c.L).join('');
+      if (labels !== 'ABCD') {
+        Object.keys(opt).forEach((k) => { delete opt[k]; });
+        Object.keys(optLine).forEach((k) => { delete optLine[k]; });
+        candidates.forEach((c, k) => { opt[ABCD[k]] = c.content; optLine[ABCD[k]] = c.i; });
+      }
+    }
 
     // 漏识别字母的选项（常见：C． 被认成一个句点），夹在相邻两项之间时按顺序补回
     ABCD.forEach((L, k) => {
@@ -1851,9 +2045,14 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (all) crop.box = { x: 0, y: 0, w: crop.frameW, h: crop.frameH };
     const sx = img.naturalWidth / crop.frameW;
     const sy = img.naturalHeight / crop.frameH;
-    const cv = cropToCanvas(img, crop.box.x * sx, crop.box.y * sy, crop.box.w * sx, crop.box.h * sy);
+    const rect = {
+      sx: crop.box.x * sx,
+      sy: crop.box.y * sy,
+      sw: crop.box.w * sx,
+      sh: crop.box.h * sy
+    };
     closeCrop();
-    canvasToBlob(cv).then((blob) => { if (blob) runOcr(blob); });
+    runOcr(img, rect.sx, rect.sy, rect.sw, rect.sh);
   }
 
   function wireCrop() {
