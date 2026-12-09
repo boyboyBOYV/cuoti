@@ -784,6 +784,15 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     $('#topbar').innerHTML = `<h1>${title}</h1><div class="sub">${esc(sub)}</div>`;
   }
 
+  let ocrPrefetched = false;
+  function prefetchOcr() {
+    if (ocrPrefetched) return;
+    ocrPrefetched = true;
+    const base = new URL('./tessjs', location.href).href.replace(/\/$/, '');
+    ['/tesseract.min.js', '/worker.min.js', '/core/tesseract-core-simd-lstm.wasm.js'].forEach((p) => { fetch(base + p).catch(() => {}); });
+    fetch(new URL('./tessdata/chi_sim.traineddata', location.href).href).catch(() => {});
+  }
+
   function setTab(tab) {
     state.tab = tab;
     $$('.view').forEach((v) => { v.style.display = v.id === 'v-' + tab ? 'block' : 'none'; });
@@ -791,6 +800,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (tab === 'today') renderToday();
     if (tab === 'list') renderList();
     if (tab === 'stats') renderStats();
+    if (tab === 'add') prefetchOcr();
     window.scrollTo(0, 0);
   }
 
