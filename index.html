@@ -302,6 +302,8 @@ details.adv summary::-webkit-details-marker { display: none; }
 
       <div class="h2"><span>数据</span></div>
       <div class="card tight">
+        <button class="btn block primary" id="btnSeed">一键导入现有 6 题</button>
+        <div class="hint">第一次使用点这个；已导入过的编号会自动跳过，不会重复。</div>
         <button class="btn block ghost" id="btnExportMd">导出错题本合集 Markdown</button>
         <button class="btn block ghost" id="btnExportJson" style="margin-top:8px">导出 JSON 备份</button>
         <button class="btn block ghost" id="btnImportJson" style="margin-top:8px">导入 JSON 备份</button>
@@ -1284,6 +1286,18 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     });
 
     $('#btnExportMd').addEventListener('click', exportMd);
+    $('#btnSeed').addEventListener('click', async () => {
+      try {
+        const r = await fetch('./导入-现有错题6题.json', { cache: 'no-store' });
+        if (!r.ok) throw new Error('内置文件不可用（' + r.status + '）');
+        const data = await r.json();
+        const rr = await importPayload(data);
+        $('#dataMsg').textContent = `已导入 ${rr.added} 题${rr.skipped ? `，跳过 ${rr.skipped} 题（已存在）` : ''}`;
+        toast(`已导入 ${rr.added} 题`);
+        renderNav();
+        setTab('list');
+      } catch (e) { toast('导入失败：' + (e.message || e)); }
+    });
     $('#btnExportJson').addEventListener('click', exportJson);
     $('#btnImportJson').addEventListener('click', () => $('#fileImport').click());
     $('#fileImport').addEventListener('change', async (e) => {
