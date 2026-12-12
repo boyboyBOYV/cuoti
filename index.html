@@ -796,6 +796,21 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       </div>
 
       <div class="h2"><span>云端同步</span></div>
+      <div class="card tight" id="cloudCard">
+        <div class="field">
+          <label>空间码（手机和电脑填同一串）</label>
+          <input class="input" id="cloudSpace" type="text" placeholder="例如 cuoti7k2m9x4p8" autocapitalize="off" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" id="btnCloudSave">保存并连接</button>
+          <button class="btn ghost" id="btnCloudSync">立即同步</button>
+          <button class="btn ghost" id="btnCloudOff">断开</button>
+        </div>
+        <div class="hint" id="cloudMsg">一题一行实时同步，图片单独存云端。填一次空间码，之后打开自动连。</div>
+      </div>
+
+      <details class="sync-help" id="gistBox">
+        <summary>整库备份（GitHub Gist，可选）</summary>
       <div class="card tight" id="syncCard">
         <div class="field">
           <label>GitHub Token（只需 gist 权限）</label>
@@ -823,11 +838,12 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
           </ol>
         </details>
       </div>
+      </details>
 
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
-          <div class="k">数据位置</div><div>本机 IndexedDB；开了云同步则另存一份到你的私密 Gist</div>
+          <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
           <div class="k">边界</div><div>只收行测；图形推理只讲不存</div>
@@ -1707,6 +1723,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   let running = false;
   function schedulePush() {
     const cfg = getCfg();
+    if (root.CuotiCloud && root.CuotiCloud.isOn()) return;
     if (!cfg.token || !cfg.auto) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
@@ -1722,10 +1739,378 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   root.CuotiSync = { getCfg, setCfg, testToken, push, pull, ensureGist, schedulePush };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 </script>
+<script>
+/* 云端同步：Supabase（一题一行 + 图片进 Storage），手机电脑实时互通 */
+(function (root) {
+  const CFG_KEY = 'cuoti.cloud';
+  const SUPA_URL = 'https://aqvcjdhyowpycmmlxfqd.supabase.co';
+  const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFxdmNqZGh5b3dweWNtbWx4ZnFkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwNjY3ODQsImV4cCI6MjExMjY0Mjc4NH0.9zUWEMPOw9S9vgIJQ8EA6duXrYGvAsWXfPUiOU6Cxzk';
+  const TABLE = 'cuoti_questions';
+  const BUCKET = 'cuoti-img';
+  const SDK = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+
+  function defaults() {
+    return { space: '', auto: true, status: 'off', lastAt: '', lastCount: 0, lastErr: '' };
+  }
+  function getCfg() {
+    try { return Object.assign(defaults(), JSON.parse(localStorage.getItem(CFG_KEY) || '{}')); }
+    catch (e) { return defaults(); }
+  }
+  function setCfg(patch) {
+    const c = Object.assign(getCfg(), patch);
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) { /* 隐私模式 */ }
+    return c;
+  }
+
+  let sb = null;
+  let channel = null;
+  let connecting = null;
+  let timer = null;
+  let pushing = false;
+  let sig = new Map();
+  let onChange = function () {};
+
+  function isOn() { return !!getCfg().space && !!sb; }
+
+  function loadSdk() {
+    return new Promise((resolve, reject) => {
+      if (root.supabase && root.supabase.createClient) return resolve();
+      const s = document.createElement('script');
+      s.src = SDK;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error('同步组件加载失败，检查网络'));
+      document.head.appendChild(s);
+    });
+  }
+
+  function pageKeysOf(q) {
+    if (Array.isArray(q.page_keys) && q.page_keys.length) return q.page_keys.slice();
+    return q.page_key ? [q.page_key] : [q.id];
+  }
+
+  /* 压到长边 1400 的 JPEG，单张一般 150–300KB */
+  function toJpegBlob(blob, maxSide, quality) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const sw = img.naturalWidth || img.width;
+          const sh = img.naturalHeight || img.height;
+          const k = Math.min(1, (maxSide || 1400) / Math.max(sw, sh));
+          const w = Math.max(1, Math.round(sw * k));
+          const h = Math.max(1, Math.round(sh * k));
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const cx = cv.getContext('2d');
+          cx.fillStyle = '#fff';
+          cx.fillRect(0, 0, w, h);
+          cx.drawImage(img, 0, 0, w, h);
+          const data = cv.toDataURL('image/jpeg', quality || 0.78);
+          URL.revokeObjectURL(url);
+          const bin = atob(String(data).split(',')[1] || '');
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          resolve(new Blob([arr], { type: 'image/jpeg' }));
+        } catch (e) {
+          URL.revokeObjectURL(url);
+          reject(e);
+        }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片解码失败')); };
+      img.src = url;
+    });
+  }
+
+  async function uploadMissing(q) {
+    const DB = root.CuotiStore;
+    q.imgs = q.imgs || {};
+    for (const key of pageKeysOf(q)) {
+      if (q.imgs[key]) continue;
+      let blob = null;
+      try { blob = await DB.getImage(key); } catch (e) { blob = null; }
+      if (!blob) continue;
+      const small = await toJpegBlob(blob, 1400, 0.78);
+      const path = getCfg().space + '/' + key + '.jpg';
+      const up = await sb.storage.from(BUCKET).upload(path, small, { contentType: 'image/jpeg', upsert: true });
+      if (up.error && !/already exists/i.test(String(up.error.message || ''))) throw up.error;
+      q.imgs[key] = path;
+    }
+  }
+
+  async function pushQuestion(q) {
+    if (!sb) throw new Error('还没连上云端');
+    q.u = Number(q.u) || Date.now();
+    await uploadMissing(q);
+    const row = { space: getCfg().space, qid: q.id, payload: q, updated_at: Number(q.u) };
+    const r = await sb.from(TABLE).upsert(row, { onConflict: 'space,qid' });
+    if (r.error) throw r.error;
+  }
+
+  async function pullImages(q) {
+    if (!q || !q.imgs) return;
+    const DB = root.CuotiStore;
+    for (const key of Object.keys(q.imgs)) {
+      let have = null;
+      try { have = await DB.getImage(key); } catch (e) { have = null; }
+      if (have) continue;
+      try {
+        const url = sb.storage.from(BUCKET).getPublicUrl(q.imgs[key]).data.publicUrl;
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        await DB.saveImage(key, await res.blob());
+      } catch (e) { /* 单张失败不挡整体 */ }
+    }
+  }
+
+  async function applyRow(row, idx, byId) {
+    const q = row && row.payload;
+    if (!q || !q.id) return 0;
+    const ru = Number(row.updated_at) || Number(q.u) || 0;
+    if (q.deleted) {
+      const i = idx.questions.findIndex((x) => x.id === q.id);
+      if (i >= 0) {
+        idx.questions.splice(i, 1);
+        byId.delete(q.id);
+        return 3;
+      }
+      return 0;
+    }
+    const local = byId.get(q.id);
+    if (!local) {
+      q.u = ru;
+      idx.questions.push(q);
+      byId.set(q.id, q);
+      await pullImages(q);
+      return 1;
+    }
+    const lu = Number(local.u) || 0;
+    if (ru > lu) {
+      Object.assign(local, q, { u: ru });
+      await pullImages(local);
+      return 2;
+    }
+    return 0;
+  }
+
+  async function pullAll() {
+    if (!sb) return 0;
+    const c = getCfg();
+    const DB = root.CuotiStore;
+    const idx = await DB.getIndex();
+    const byId = new Map(idx.questions.map((q) => [q.id, q]));
+    let changed = 0;
+    let from = 0;
+    const size = 500;
+    while (true) {
+      const r = await sb.from(TABLE).select('qid,payload,updated_at').eq('space', c.space).order('qid').range(from, from + size - 1);
+      if (r.error) throw r.error;
+      const rows = r.data || [];
+      for (const row of rows) changed += await applyRow(row, idx, byId);
+      if (rows.length < size) break;
+      from += size;
+    }
+    if (changed) {
+      await DB.saveIndex(idx);
+      snapshot(idx);
+      onChange();
+    }
+    setCfg({ lastCount: idx.questions.length, lastAt: new Date().toISOString(), lastErr: '', status: 'live' });
+    return changed;
+  }
+
+  async function pushAll(onStep) {
+    if (!sb) throw new Error('还没连上云端');
+    const DB = root.CuotiStore;
+    const idx = await DB.getIndex();
+    const c = getCfg();
+    const r = await sb.from(TABLE).select('qid,updated_at').eq('space', c.space).limit(5000);
+    if (r.error) throw r.error;
+    const map = new Map((r.data || []).map((x) => [x.qid, Number(x.updated_at) || 0]));
+    let n = 0;
+    for (const q of idx.questions) {
+      const srv = map.get(q.id) || 0;
+      const lu = Number(q.u) || 0;
+      if (srv && srv >= lu) continue;
+      if (onStep) onStep('上传题目 ' + (n + 1) + '…');
+      q.u = Date.now();
+      await pushQuestion(q);
+      n += 1;
+    }
+    if (n) await DB.saveIndex(idx);
+    snapshot(idx);
+    setCfg({ lastCount: idx.questions.length, lastAt: new Date().toISOString() });
+    return n;
+  }
+
+  async function deleteRow(id) {
+    if (!sb) return;
+    const now = Date.now();
+    const r = await sb.from(TABLE).upsert({
+      space: getCfg().space,
+      qid: id,
+      payload: { id: id, deleted: true, u: now },
+      updated_at: now
+    }, { onConflict: 'space,qid' });
+    if (r.error) throw r.error;
+  }
+
+  function snapshot(idx) {
+    sig = new Map((idx.questions || []).map((q) => [q.id, JSON.stringify(q)]));
+  }
+
+  async function runDiff() {
+    if (!sb || !getCfg().auto) return;
+    if (pushing) { schedulePush(); return; }
+    pushing = true;
+    try {
+      const DB = root.CuotiStore;
+      const idx = await DB.getIndex();
+      const now = Date.now();
+      const changed = [];
+      const seen = new Set();
+      for (const q of idx.questions) {
+        seen.add(q.id);
+        const s = JSON.stringify(q);
+        if (sig.get(q.id) !== s) { q.u = now; changed.push(q); }
+      }
+      const gone = Array.from(sig.keys()).filter((id) => !seen.has(id));
+      if (changed.length) {
+        await DB.saveIndex(idx);
+        for (const q of changed) {
+          try {
+            await pushQuestion(q);
+            sig.set(q.id, JSON.stringify(q));
+          } catch (e) {
+            setCfg({ lastErr: String((e && e.message) || e) });
+          }
+        }
+      }
+      for (const id of gone) {
+        try { await deleteRow(id); sig.delete(id); } catch (e) { /* 断网稍后再删 */ }
+      }
+      if (changed.length || gone.length) setCfg({ lastAt: new Date().toISOString(), lastCount: idx.questions.length });
+    } finally {
+      pushing = false;
+    }
+  }
+
+  function schedulePush() {
+    const c = getCfg();
+    if (!c.space || !c.auto) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; runDiff(); }, 800);
+  }
+
+  function onRemote(payload) {
+    const DB = root.CuotiStore;
+    const space = getCfg().space;
+    (async () => {
+      if (!payload || !payload.new) {
+        const old = payload && payload.old;
+        if (!old || old.space !== space || !old.qid) return;
+        const idx = await DB.getIndex();
+        const i = idx.questions.findIndex((q) => q.id === old.qid);
+        if (i >= 0) {
+          idx.questions.splice(i, 1);
+          await DB.saveIndex(idx);
+          sig.delete(old.qid);
+          onChange();
+        }
+        return;
+      }
+      const row = payload.new;
+      if (row.space !== space) return;
+      const idx = await DB.getIndex();
+      const byId = new Map(idx.questions.map((q) => [q.id, q]));
+      const n = await applyRow(row, idx, byId);
+      if (n) {
+        await DB.saveIndex(idx);
+        if (byId.get(row.qid)) sig.set(row.qid, JSON.stringify(byId.get(row.qid)));
+        else sig.delete(row.qid);
+        onChange();
+      }
+    })().catch(() => {});
+  }
+
+  async function connect() {
+    const c = getCfg();
+    if (!c.space) throw new Error('先填空间码');
+    if (sb && channel) return;
+    if (connecting) return connecting;
+    connecting = (async () => {
+      setCfg({ status: 'connecting', lastErr: '' });
+      await loadSdk();
+      if (!sb) {
+        sb = root.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+      }
+      await pullAll();
+      if (channel) { try { sb.removeChannel(channel); } catch (e) { /* ignore */ } }
+      channel = sb.channel('cuoti-' + c.space)
+        .on('postgres_changes', { event: '*', schema: 'public', table: TABLE, filter: 'space=eq.' + c.space }, onRemote)
+        .subscribe((st) => {
+          if (st === 'SUBSCRIBED') setCfg({ status: 'live' });
+          else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') {
+            setCfg({ status: 'connecting' });
+            setTimeout(() => {
+              channel = null;
+              connect().catch(() => {});
+            }, 5000);
+          }
+        });
+      setCfg({ status: 'live' });
+      snapshot(await root.CuotiStore.getIndex());
+    })();
+    try { await connecting; } finally { connecting = null; }
+  }
+
+  async function reconnect() {
+    try { if (sb && channel) await sb.removeChannel(channel); } catch (e) { /* ignore */ }
+    channel = null;
+    sb = null;
+    await connect();
+  }
+
+  async function disconnect() {
+    try { if (sb && channel) await sb.removeChannel(channel); } catch (e) { /* ignore */ }
+    channel = null;
+    sb = null;
+    setCfg({ status: 'off' });
+  }
+
+  async function init() {
+    const c = getCfg();
+    if (!c.space) { setCfg({ status: 'off' }); return; }
+    try {
+      await connect();
+      await pushAll();
+      await pullAll();
+    } catch (e) {
+      setCfg({ status: 'error', lastErr: String((e && e.message) || e) });
+    }
+  }
+
+  async function syncNow(onStep) {
+    if (!sb) await connect();
+    await pullAll();
+    const n = await pushAll(onStep);
+    await pullAll();
+    return { pushed: n, total: getCfg().lastCount, at: getCfg().lastAt };
+  }
+
+  root.CuotiCloud = {
+    getCfg, setCfg, connect, reconnect, disconnect, init, syncNow, pushAll, pullAll,
+    schedulePush, deleteRow, snapshot, isOn,
+    setOnChange: (fn) => { onChange = fn || function () {}; }
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
 <script>(function () {
   const L = window.CuotiLogic;
   const DB = window.CuotiStore;
   const SYNC = window.CuotiSync;
+  const CLOUD = window.CuotiCloud;
 
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -2061,6 +2446,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   async function persist() {
     await DB.saveIndex(state.idx);
     try { if (SYNC) SYNC.schedulePush(); } catch (e) { /* 同步失败不影响本地保存 */ }
+    try { if (CLOUD) CLOUD.schedulePush(); } catch (e) { /* 同上 */ }
   }
 
   /* ---------- 删除（带撤销） ---------- */
@@ -4088,6 +4474,26 @@ ${body}
     $('#syncAuto').checked = !!cfg.auto;
     if (cfg.lastErr) syncMsg('上次同步失败：' + cfg.lastErr, 'err');
     else if (cfg.lastAt) syncMsg('上次成功 ' + fmtAt(cfg.lastAt) + '，云端 ' + (cfg.lastCount || 0) + ' 题', 'ok');
+    renderCloud();
+  }
+
+  function cloudMsg(t, kind) {
+    const el = $('#cloudMsg');
+    if (!el) return;
+    el.textContent = t || '';
+    el.style.color = kind === 'err' ? 'var(--red)' : kind === 'ok' ? 'var(--green)' : '';
+  }
+
+  function renderCloud() {
+    const el = $('#cloudSpace');
+    if (!el || !CLOUD) return;
+    const c = CLOUD.getCfg();
+    if (document.activeElement !== el) el.value = c.space || '';
+    const st = c.status || 'off';
+    if (st === 'error') cloudMsg('连接失败：' + (c.lastErr || '检查网络后重试'), 'err');
+    else if (st === 'live') cloudMsg('已连接 · 云端 ' + (c.lastCount || 0) + ' 题' + (c.lastAt ? ' · ' + fmtAt(c.lastAt) : ''), 'ok');
+    else if (st === 'connecting') cloudMsg('正在连接云端…', '');
+    else cloudMsg('填空间码后点「保存并连接」，两台设备填同一串。', '');
   }
 
   /* ---------- 模型选择 ---------- */
@@ -4375,6 +4781,50 @@ ${body}
       setTab('today');
     });
 
+    /* 云端同步（Supabase） */
+    if ($('#btnCloudSave') && CLOUD) {
+      const afterSync = async () => {
+        state.idx = await DB.getIndex();
+        renderToday(); renderList(); renderStats(); renderNav(); renderTop();
+      };
+
+      $('#btnCloudSave').addEventListener('click', async () => {
+        const space = $('#cloudSpace').value.trim();
+        if (!space) { cloudMsg('先填空间码', 'err'); return; }
+        const btn = $('#btnCloudSave');
+        btn.disabled = true;
+        try {
+          CLOUD.setCfg({ space, status: 'connecting', lastErr: '' });
+          await CLOUD.reconnect();
+          const r = await CLOUD.syncNow((t) => cloudMsg(t));
+          cloudMsg('已连接 · 云端 ' + r.total + ' 题' + (r.pushed ? ' · 本次上传 ' + r.pushed + ' 题' : ''), 'ok');
+          toast('云端已连接');
+          await afterSync();
+        } catch (e) {
+          cloudMsg('连接失败：' + ((e && e.message) || e), 'err');
+        } finally { btn.disabled = false; renderCloud(); }
+      });
+
+      $('#btnCloudSync').addEventListener('click', async () => {
+        const btn = $('#btnCloudSync');
+        btn.disabled = true;
+        try {
+          const r = await CLOUD.syncNow((t) => cloudMsg(t));
+          cloudMsg('同步完成 · 云端 ' + r.total + ' 题' + (r.pushed ? ' · 上传 ' + r.pushed + ' 题' : ''), 'ok');
+          toast('已同步');
+          await afterSync();
+        } catch (e) {
+          cloudMsg('同步失败：' + ((e && e.message) || e), 'err');
+        } finally { btn.disabled = false; }
+      });
+
+      $('#btnCloudOff').addEventListener('click', async () => {
+        await CLOUD.disconnect();
+        cloudMsg('已断开。本地数据还在，重填空间码即可再连。', '');
+        renderCloud();
+      });
+    }
+
     /* 云端同步 */
     if ($('#btnSyncSave') && SYNC) {
       $('#btnSyncSave').addEventListener('click', async () => {
@@ -4476,6 +4926,14 @@ ${body}
     renderSettings();
     wire();
     setTab('today');
+    if (CLOUD) {
+      CLOUD.setOnChange(async () => {
+        state.idx = await DB.getIndex();
+        renderToday(); renderList(); renderStats(); renderNav(); renderTop();
+      });
+      renderCloud();
+      CLOUD.init().catch(() => {});
+    }
     const cfg = loadApi();
     $('#apiHint').innerHTML = cfg.key
       ? `当前接口：<b>${esc(cfg.model)}</b>。识图必须用 <b>deepseek-flash</b>（V4 Flash）；deepseek-chat 已弃用且不支持图片。`
