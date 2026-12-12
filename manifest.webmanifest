@@ -1,7 +1,7 @@
 {
   "name": "错题本 · 行测",
   "short_name": "错题本",
-  "description": "行测错题归档与间隔复盘，数据只存本机",
+  "description": "行测错题归档与间隔复盘，手机电脑云端同步",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",
