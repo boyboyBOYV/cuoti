@@ -1,5 +1,5 @@
-/* 错题本 Service Worker · 2026-12-091854 */
-const CACHE = 'cuoti-2026-12-091854';
+/* 错题本 Service Worker · 2026-12-120334 */
+const CACHE = 'cuoti-2026-12-120334';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', (e) => {
