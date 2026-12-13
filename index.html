@@ -626,6 +626,57 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 
 /* 材料区与题干区分 */
 #fMaterial { font-size: 13px; line-height: 1.5; background: var(--fill-weak, #f7f7fa); }
+
+/* 打印预览：在当前页面里看，不再新开窗口（新窗口会被浏览器拦掉） */
+.print-doc { position: fixed; inset: 0; z-index: 60; display: none; overflow: auto; background: #E9E9EE; color: #111; -webkit-overflow-scrolling: touch; }
+.print-doc.on { display: block; }
+.print-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; background: rgba(255,255,255,.95); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); border-bottom: .5px solid rgba(0,0,0,.12); }
+.print-bar .t { flex: 1; text-align: center; font-size: 16px; font-weight: 600; color: #111; }
+.print-bar .pb { border: 0; border-radius: 10px; padding: 8px 12px; font-size: 14px; background: rgba(0,0,0,.06); color: #333; }
+.print-bar .pg { background: #007AFF; color: #fff; font-weight: 600; }
+.print-wrap { max-width: 820px; margin: 0 auto; padding: 14px 12px calc(40px + env(safe-area-inset-bottom)); }
+.print-paper { background: #fff; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,.08); padding: 24px 20px 30px; }
+.print-paper h1 { font-size: 24px; font-weight: 700; text-align: center; margin: 0 0 8px; color: #111; letter-spacing: 0; }
+.print-paper .sub { text-align: center; color: #666; font-size: 12px; margin: 0 0 20px; }
+.print-paper .group { margin: 0 0 20px; }
+.print-paper .group>img { display: block; width: 100%; max-height: 520px; object-fit: contain; border: 1px solid #ddd; border-radius: 4px; margin: 0 0 10px; background: #fff; }
+.print-paper .material { white-space: pre-wrap; background: #f7f7f7; border-left: 3px solid #999; padding: 10px; margin: 0 0 10px; font-size: 13px; line-height: 1.65; color: #111; }
+.print-paper .q { margin: 0 0 18px; }
+.print-paper .qh { font-weight: 700; white-space: pre-wrap; font-size: 15px; line-height: 1.65; color: #111; }
+.print-paper .opts { margin: 6px 0 0 14px; }
+.print-paper .opts>div { margin: 2px 0; padding: 0; border: 0; font-size: 14px; line-height: 1.6; }
+.print-paper .meta { margin: 8px 0 0; color: #333; font-size: 13px; }
+.print-paper .exp { white-space: pre-wrap; background: #f6f6f6; border-left: 3px solid #888; padding: 10px; margin: 8px 0 0; font-size: 13px; line-height: 1.65; color: #111; }
+.print-paper .fix { white-space: pre-wrap; margin: 8px 0 0; font-size: 13px; line-height: 1.65; color: #333; }
+.print-paper .key { margin-top: 24px; }
+.print-paper .key h2 { font-size: 18px; margin: 0 0 12px; }
+.print-paper .keygrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; font-size: 13px; }
+.print-tip { text-align: center; color: #666; font-size: 12px; line-height: 1.6; padding: 12px 6px 0; }
+
+@media print {
+  @page { size: A4; margin: 14mm 14mm 16mm; }
+  html, body { background: #fff !important; }
+  body.printing-doc > *:not(#printDoc) { display: none !important; }
+  body.printing-doc #printDoc { position: static; display: block; overflow: visible; background: #fff; }
+  body.printing-doc .print-bar, body.printing-doc .print-tip { display: none !important; }
+  body.printing-doc .print-wrap { max-width: none; margin: 0; padding: 0; }
+  body.printing-doc .print-paper { box-shadow: none; border-radius: 0; padding: 0; }
+  body.printing-doc .print-paper h1 { font-size: 18pt; margin: 0 0 6mm; }
+  body.printing-doc .print-paper .sub { font-size: 10pt; margin: -3mm 0 7mm; }
+  body.printing-doc .print-paper .group { margin: 0 0 9mm; }
+  body.printing-doc .print-paper .group>img { max-height: 115mm; border-radius: 2mm; margin: 0 0 3mm; page-break-inside: avoid; }
+  body.printing-doc .print-paper .material { padding: 3mm; margin: 0 0 3mm; font-size: 10.5pt; }
+  body.printing-doc .print-paper .q { margin: 0 0 5mm; page-break-inside: avoid; }
+  body.printing-doc .print-paper .qh { font-size: 12pt; }
+  body.printing-doc .print-paper .opts { margin: 1.5mm 0 0 5mm; }
+  body.printing-doc .print-paper .opts>div { margin: .6mm 0; padding: 0; border: 0; font-size: 12pt; }
+  body.printing-doc .print-paper .meta { margin: 2mm 0 0; font-size: 10.5pt; }
+  body.printing-doc .print-paper .exp, body.printing-doc .print-paper .fix { padding: 3mm; margin: 2mm 0 0; font-size: 10.5pt; }
+  body.printing-doc .print-paper .fix { padding: 0; }
+  body.printing-doc .print-paper .key { page-break-before: always; margin: 0; }
+  body.printing-doc .print-paper .key h2 { font-size: 15pt; margin: 0 0 5mm; }
+  body.printing-doc .print-paper .keygrid { gap: 3mm; font-size: 11pt; }
+}
 </style>
 </head>
 <body>
@@ -791,7 +842,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
         <button class="btn block ghost" id="btnExportJson">导出 JSON 备份</button>
         <button class="btn block ghost" id="btnImportJson">导入 JSON 备份</button>
         <button class="btn block danger" id="btnWipe">清空本机所有数据</button>
-        <div class="hint">打印版会按“页面图”分组：一张原图下面跟这一页的题，含解析/不含解析可选；不含解析时答案统一放最后一页。</div>
+        <div class="hint">PDF / Word 会按“页面图”分组：一张原图下面跟这一页的题，含解析/不含解析可选；不含解析时答案统一放最后一页。生成后在结果页点「分享 / 存储到文件」保存。</div>
         <div class="hint" id="dataMsg"></div>
       </div>
 
@@ -896,6 +947,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 </div>
 
 <div class="toast" id="toast"></div>
+<div id="printDoc" class="print-doc" aria-hidden="true"></div>
 <input type="file" id="fileCam" accept="image/*" capture="environment" style="display:none">
 <input type="file" id="fileAlbum" accept="image/*" multiple style="display:none">
 <input type="file" id="fileImport" accept=".json,.txt,.md,.markdown,.csv,application/json,text/plain,text/markdown" style="display:none">
@@ -3868,8 +3920,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         <label class="tiny muted" style="display:flex;align-items:center;gap:8px;margin-top:10px">
           <input type="checkbox" id="expImg" checked style="width:16px;height:16px;flex:none"> 带题目原图（按页面分组，方便重做）
         </label>
-        <div class="hint" style="margin-top:10px">生成 A4 打印版：浏览器右上角可“打印”或“存为 PDF”。不含解析时，答案统一放在最后一页。</div>
-        <button class="btn block primary" id="expPrint" style="margin-top:12px">生成打印版 / 存 PDF</button>
+        <div class="hint" style="margin-top:10px">PDF / Word 会直接生成文件；生成后点「分享 / 存储到文件」保存。不含解析时，答案统一放最后一页。</div>
+        <button class="btn block primary" id="expPdf" style="margin-top:12px">导出 PDF（.pdf）</button>
+        <button class="btn block ghost" id="expDocx" style="margin-top:8px">导出 Word（.docx）</button>
+        <button class="btn block ghost" id="expPrint" style="margin-top:8px">打印预览（可选）</button>
         <button class="btn block ghost" id="expMd" style="margin-top:8px">导出 Markdown（纯文字）</button>
       </div>
     `);
@@ -3880,6 +3934,35 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       });
     });
     $('#expImg').addEventListener('change', (e) => { withImages = e.target.checked; });
+    async function runExport(kind) {
+      const btn = kind === 'pdf' ? $('#expPdf') : $('#expDocx');
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '正在生成…';
+      try {
+        if (kind === 'pdf') {
+          const r = await exportQuestionsPdf(list, withExp, withImages, {
+            h1: '错题本',
+            name: `错题本-${list.length}题-${L.compactToday()}`
+          });
+          closeSheet();
+          openExportResult({ blob: r.blob, name: r.name, pages: r.pages, title: 'PDF 已生成' });
+        } else {
+          const r = await exportTodayDocx(list, withExp, withImages, {
+            title: '错题本',
+            name: `错题本-${list.length}题-${L.compactToday()}.docx`
+          });
+          closeSheet();
+          openExportResult({ blob: r.blob, name: r.name, title: 'Word 已生成', hint: '可在 WPS / Word 打开，题目图和解析都在。' });
+        }
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = old;
+        toast('导出失败：' + String((e && e.message) || e).slice(0, 100));
+      }
+    }
+    $('#expPdf').addEventListener('click', () => runExport('pdf'));
+    $('#expDocx').addEventListener('click', () => runExport('docx'));
     $('#expPrint').addEventListener('click', () => {
       closeSheet();
       printQuestions(list, withExp, withImages);
@@ -3943,42 +4026,383 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         body += `<section class="key"><h2>答案速查</h2><div class="keygrid">${key.map((x) => `<span>${x}</span>`).join('')}</div></section>`;
       }
       const title = opts.title || `错题本-${qs.length}题-${L.compactToday()}`;
-      const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>
-@page{size:A4;margin:14mm 14mm 16mm}
-*{box-sizing:border-box}
-body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:12pt;line-height:1.62;color:#111;margin:0;padding:0 0 18mm}
-h1{font-size:18pt;text-align:center;margin:0 0 6mm}
-.sub{text-align:center;color:#666;font-size:10pt;margin:-3mm 0 7mm}
-.group{margin:0 0 9mm}
-.group>img{display:block;width:100%;max-height:115mm;object-fit:contain;border:1px solid #ddd;border-radius:2mm;margin:0 0 3mm;background:#fff;page-break-inside:avoid}
-.material{white-space:pre-wrap;background:#f7f7f7;border-left:3px solid #999;padding:3mm;margin:0 0 3mm;font-size:10.5pt}
-.q{margin:0 0 5mm;page-break-inside:avoid}
-.qh{font-weight:700;white-space:pre-wrap}
-.opts{margin:1.5mm 0 0 5mm}
-.opts>div{margin:0.6mm 0}
-.meta{margin:2mm 0 0;color:#333;font-size:10.5pt}
-.exp{white-space:pre-wrap;background:#f6f6f6;border-left:3px solid #888;padding:3mm;margin:2mm 0 0;font-size:10.5pt}
-.fix{white-space:pre-wrap;margin:2mm 0 0;font-size:10.5pt;color:#333}
-.key{page-break-before:always}
-.key h2{font-size:15pt;margin:0 0 5mm}
-.keygrid{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;font-size:11pt}
-.tools{position:fixed;right:16px;bottom:16px;z-index:9}
-.tools button{background:#0A84FF;color:#fff;border:0;border-radius:12px;padding:12px 18px;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
-@media print{.tools{display:none}body{padding:0}}
-</style></head><body>
-<h1>${opts.h1 || '错题本'}</h1><div class="sub">${qs.length} 题 · ${withExp ? '含解析' : '不含解析'} · ${new Date().toLocaleDateString('zh-CN')}</div>
-${body}
-<div class="tools"><button onclick="window.print()">打印 / 存为 PDF</button></div>
-</body></html>`;
-      const w = window.open('', '_blank');
-      if (!w) { toast('浏览器拦了新窗口：允许弹窗后再试'); return; }
-      w.document.open();
-      w.document.write(html);
-      w.document.close();
-      toast('已生成打印版，点右下角打印或存 PDF');
+      openPrintDoc({
+        h1: opts.h1 || '错题本',
+        sub: `${qs.length} 题 · ${withExp ? '含解析' : '不含解析'} · ${new Date().toLocaleDateString('zh-CN')}`,
+        body,
+        title
+      });
+      toast('已生成打印版');
     };
     go().catch((e) => toast('导出失败：' + String(e.message || e).slice(0, 100)));
+  }
+
+  /* 页内打印预览：不新开窗口，浏览器拦弹窗也不会把导出卡死 */
+  function openPrintDoc(o) {
+    const el = $('#printDoc');
+    el.innerHTML = `
+      <div class="print-bar">
+        <button class="pb" id="printBack" type="button">返回</button>
+        <div class="t">打印预览</div>
+        <button class="pb pg" id="printGo" type="button">打印 / 存 PDF</button>
+      </div>
+      <div class="print-wrap">
+        <div class="print-paper">
+          <h1>${esc(o.h1 || '错题本')}</h1>
+          <div class="sub">${esc(o.sub || '')}</div>
+          ${o.body || ''}
+        </div>
+        <div class="print-tip">${esc(o.title || '')}<br>iPhone 主屏幕版不支持网页打印；要文件请用「导出 PDF」。</div>
+      </div>`;
+    el.classList.add('on');
+    el.setAttribute('aria-hidden', 'false');
+    el.scrollTop = 0;
+    document.body.classList.add('printing-doc');
+    $('#printBack').addEventListener('click', closePrintDoc);
+    $('#printGo').addEventListener('click', () => {
+      if (typeof window.print !== 'function') { toast('这台设备不支持网页打印，请用「导出 PDF」'); return; }
+      window.print();
+    });
+  }
+
+  function closePrintDoc() {
+    const el = $('#printDoc');
+    el.classList.remove('on');
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '';
+    document.body.classList.remove('printing-doc');
+  }
+
+  /* ---------- 导出结果：先出文件，用户点按钮再分享（保住 iOS 的点击手势） ---------- */
+  function fmtFileSize(n) {
+    if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(n / 1024)) + ' KB';
+  }
+
+  async function shareBlobFile(blob, name) {
+    const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        return 'shared';
+      } catch (e) {
+        if (e && e.name === 'AbortError') return 'cancel';
+        /* 其他错误再退回下载 */
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return 'download';
+  }
+
+  function openExportResult(o) {
+    openSheet(`
+      <div class="sheet-head"><div class="t">${esc(o.title || '导出完成')}</div><button class="x" data-close>✕</button></div>
+      <div class="card tight">
+        <div class="kv"><div class="k">文件</div><div style="word-break:break-all">${esc(o.name)}</div></div>
+        <div class="kv" style="margin-top:6px"><div class="k">大小</div><div>${esc(fmtFileSize(o.blob.size))}${o.pages ? ` · ${o.pages} 页` : ''}</div></div>
+        <div class="hint" style="margin-top:10px">${esc(o.hint || '点下面的按钮，选「存储到文件」保存；也可以直接发到平板上的微信 / QQ。')}</div>
+        <button class="btn block primary" id="expShareBtn" style="margin-top:12px">分享 / 存储到文件</button>
+        <button class="btn block ghost" id="expCloseBtn" style="margin-top:8px">完成</button>
+      </div>
+    `);
+    $('#expShareBtn').addEventListener('click', async () => {
+      const btn = $('#expShareBtn');
+      btn.disabled = true;
+      btn.textContent = '正在打开分享…';
+      const r = await shareBlobFile(o.blob, o.name).catch(() => 'failed');
+      btn.disabled = false;
+      btn.textContent = '分享 / 存储到文件';
+      if (r === 'shared') toast('已发送');
+      else if (r === 'download') toast('已下载：' + o.name);
+      else if (r === 'cancel') { /* 用户取消，不打扰 */ }
+      else toast('这台设备没能分享，请到电脑上打开导出');
+    });
+    $('#expCloseBtn').addEventListener('click', () => closeSheet());
+  }
+
+  /* ---------- 直出 PDF：Canvas 排版 + 极简 PDF 写入，不依赖打印和弹窗 ---------- */
+  const PDF_W = 794;   // A4 @96dpi
+  const PDF_H = 1123;
+  const PDF_M = 56;
+  const PDF_S = 2;
+  const PDF_FONT = 'system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
+
+  function pdfWrap(ctx, text, maxWidth, font) {
+    ctx.font = font;
+    const out = [];
+    String(text == null ? '' : text).replace(/\r/g, '').split('\n').forEach((para) => {
+      if (!para) { out.push(''); return; }
+      // 数字、英文按整段走，避免把“104”拆成“1”和“04”
+      const tokens = [];
+      let buf = '';
+      for (const ch of Array.from(para)) {
+        if (/[A-Za-z0-9.%]/.test(ch)) buf += ch;
+        else {
+          if (buf) { tokens.push(buf); buf = ''; }
+          tokens.push(ch);
+        }
+      }
+      if (buf) tokens.push(buf);
+      let line = '';
+      for (const tok of tokens) {
+        const test = line + tok;
+        if (line && ctx.measureText(test).width > maxWidth) {
+          if ('，。、；：！？）》」』'.includes(tok) && ctx.measureText(test).width <= maxWidth + 10) {
+            out.push(test); line = '';
+          } else {
+            out.push(line); line = tok;
+          }
+        } else {
+          line = test;
+        }
+      }
+      if (line) out.push(line);
+    });
+    return out.length ? out : [''];
+  }
+
+  function pdfImage(url) {
+    return new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('图片读取失败'));
+      im.src = url;
+    });
+  }
+
+  async function buildQuestionsPdf(qs, withExp, withImages, opts) {
+    opts = opts || {};
+    if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+    const W = PDF_W, H = PDF_H, M = PDF_M, CW = W - M * 2, S = PDF_S;
+    const pages = [];
+    let cv = null, ctx = null, y = 0;
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+
+    async function finishPage() {
+      if (!cv) return;
+      ctx.fillStyle = '#999'; ctx.font = `normal 11px ${PDF_FONT}`; ctx.textAlign = 'center';
+      ctx.fillText(`第 ${pages.length + 1} 页`, W / 2, H - 34);
+      const blob = await new Promise((res, rej) => {
+        cv.toBlob((b) => { if (b) res(b); else rej(new Error('页面渲染失败')); }, 'image/jpeg', 0.84);
+      });
+      pages.push({ blob, w: W * S, h: H * S });
+      cv = null; ctx = null;
+      if (opts.onPage) opts.onPage(pages.length);
+    }
+
+    async function newPage() {
+      await finishPage();
+      cv = document.createElement('canvas');
+      cv.width = W * S; cv.height = H * S;
+      ctx = cv.getContext('2d');
+      ctx.scale(S, S);
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      y = M;
+    }
+
+    const room = () => H - M - y;
+    async function ensure(h) { if (room() < h) await newPage(); }
+
+    async function drawPlain(lines, font, lh, color, gap, indent) {
+      for (let i = 0; i < lines.length; i++) {
+        if (room() < lh) await newPage();
+        ctx.font = font; ctx.fillStyle = color;
+        ctx.fillText(lines[i], M + (indent || 0), y);
+        y += lh;
+        if (i % 12 === 11) await tick();
+      }
+      y += gap || 0;
+    }
+
+    async function drawBox(lines, lh, gap) {
+      let i = 0;
+      while (i < lines.length) {
+        const can = Math.floor((room() - 20) / lh);
+        if (can <= 0) { await newPage(); continue; }
+        const n = Math.min(lines.length - i, can);
+        const h = n * lh + 20;
+        ctx.fillStyle = '#f6f6f6'; ctx.fillRect(M, y, CW, h);
+        ctx.fillStyle = '#8a8a8a'; ctx.fillRect(M, y, 3, h);
+        ctx.font = `normal 14px ${PDF_FONT}`; ctx.fillStyle = '#111';
+        for (let k = 0; k < n; k++) ctx.fillText(lines[i + k], M + 10, y + 10 + k * lh);
+        y += h; i += n;
+        if (i < lines.length) await newPage(); else y += gap || 0;
+        await tick();
+      }
+    }
+
+    async function drawImageBlock(im) {
+      const maxH = 720;
+      let w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+      if (!w || !h) return;
+      const k = Math.min(CW / w, maxH / h, 1);
+      w *= k; h *= k;
+      await ensure(h + 12);
+      ctx.drawImage(im, M + (CW - w) / 2, y, w, h);
+      y += h + 12;
+    }
+
+    async function drawMaterialBlock(text) {
+      const font = `normal 14px ${PDF_FONT}`;
+      const lines = pdfWrap(ctx, text, CW - 20, font);
+      const lh = 22;
+      let i = 0;
+      while (i < lines.length) {
+        const can = Math.floor((room() - 20) / lh);
+        if (can <= 0) { await newPage(); continue; }
+        const n = Math.min(lines.length - i, can);
+        const h = n * lh + 20;
+        ctx.fillStyle = '#f5f5f5'; ctx.fillRect(M, y, CW, h);
+        ctx.fillStyle = '#999'; ctx.fillRect(M, y, 3, h);
+        ctx.font = font; ctx.fillStyle = '#222';
+        for (let k = 0; k < n; k++) ctx.fillText(lines[i + k], M + 10, y + 10 + k * lh);
+        y += h; i += n;
+        if (i < lines.length) await newPage(); else y += 10;
+      }
+    }
+
+    async function drawQuestion(q, no) {
+      const qFont = `bold 16px ${PDF_FONT}`;
+      const parts = [];
+      parts.push({ lines: pdfWrap(ctx, `${no}. ${q.question_text}`, CW, qFont), font: qFont, lh: 25, color: '#111', gap: 2 });
+      const entries = q.options && typeof q.options === 'object' ? Object.entries(q.options) : [];
+      if (entries.length) {
+        const optFont = `normal 15px ${PDF_FONT}`;
+        parts.push({ lines: pdfWrap(ctx, entries.map(([k, v]) => `${k}. ${v}`).join('\n'), CW - 16, optFont), font: optFont, lh: 23, color: '#222', gap: 4, indent: 16 });
+      }
+      if (withExp) {
+        const metaFont = `bold 14px ${PDF_FONT}`;
+        const meta = `正确答案：${q.correct_answer || '—'}${q.method ? '｜方法：' + q.method : ''}${q.speed_note ? '｜' + q.speed_note : ''}`;
+        parts.push({ lines: pdfWrap(ctx, meta, CW, metaFont), font: metaFont, lh: 22, color: '#333', gap: 6 });
+        parts.push({ box: pdfWrap(ctx, q.explanation || '（无解析）', CW - 20, `normal 14px ${PDF_FONT}`), lh: 22, gap: 6 });
+        if (q.fix) parts.push({ lines: pdfWrap(ctx, '下次固定动作：' + q.fix, CW, `normal 14px ${PDF_FONT}`), font: `normal 14px ${PDF_FONT}`, lh: 22, color: '#333', gap: 4 });
+      }
+      const total = parts.reduce((s, p) => s + (p.box ? p.box.length * p.lh + 20 : p.lines.length * p.lh) + (p.gap || 0), 0);
+      const fullPage = H - M * 2;
+      if (total <= fullPage) await ensure(total);
+      else await ensure(90);
+      for (const p of parts) {
+        if (p.box) await drawBox(p.box, p.lh, p.gap);
+        else await drawPlain(p.lines, p.font, p.lh, p.color, p.gap, p.indent);
+      }
+      y += 12;
+    }
+
+    await newPage();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#111'; ctx.font = `bold 26px ${PDF_FONT}`;
+    ctx.fillText(opts.h1 || '错题本', W / 2, y);
+    y += 34;
+    ctx.fillStyle = '#666'; ctx.font = `normal 14px ${PDF_FONT}`;
+    ctx.fillText(`${qs.length} 题 · ${withExp ? '含解析' : '不含解析'} · ${new Date().toLocaleDateString('zh-CN')}`, W / 2, y);
+    y += 26;
+    ctx.textAlign = 'left';
+
+    const groups = new Map();
+    qs.forEach((q) => {
+      const k = q.set_id ? 'set:' + q.set_id : (q.page_key ? 'page:' + q.page_key : 'q:' + q.id);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(q);
+    });
+
+    let n = 0;
+    const key = [];
+    for (const [gk, list] of groups) {
+      if (withImages) {
+        const first = list[0];
+        const keys = (first.page_keys && first.page_keys.length) ? first.page_keys : (first.page_key ? [first.page_key] : []);
+        for (const pk of keys) {
+          try {
+            const blob = await DB.getImage(pk);
+            if (blob) await drawImageBlock(await pdfImage(await blobToDataUrl(blob)));
+          } catch (e) { /* 没图就跳过 */ }
+        }
+      }
+      const material = (list.find((q) => q.material) || {}).material || setMaterialOf(list[0]);
+      if (material) await drawMaterialBlock(material);
+      for (const q of list) {
+        n++;
+        const no = q.question_no || n;
+        await drawQuestion(q, no);
+        if (!withExp) key.push(`${no}. ${q.correct_answer || '—'}`);
+      }
+      await tick();
+    }
+
+    if (!withExp && key.length) {
+      await newPage();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#111'; ctx.font = `bold 20px ${PDF_FONT}`;
+      ctx.fillText('答案速查', M, y);
+      y += 34;
+      const cols = 4, cw = CW / cols;
+      for (let r = 0; r < Math.ceil(key.length / cols); r++) {
+        await ensure(26);
+        ctx.font = `normal 14px ${PDF_FONT}`; ctx.fillStyle = '#111';
+        for (let c = 0; c < cols; c++) {
+          const it = key[r * cols + c];
+          if (it) ctx.fillText(it, M + c * cw, y);
+        }
+        y += 26;
+      }
+    }
+
+    await finishPage();
+    const pdf = await makePdfFromPages(pages);
+    const base = opts.name || `错题本-${qs.length}题-${L.compactToday()}`;
+    return { blob: pdf, pages: pages.length, name: base + '.pdf' };
+  }
+
+  async function makePdfFromPages(pages) {
+    const PW = 595.28, PH = 841.89;
+    const enc = new TextEncoder();
+    const parts = [];
+    let len = 0;
+    const add = (x) => {
+      const u = typeof x === 'string' ? enc.encode(x) : x;
+      parts.push(u); len += u.length;
+    };
+    const offsets = [];
+    const obj = (id, text) => { offsets[id] = len; add(`${id} 0 obj\n${text}\nendobj\n`); };
+    const count = pages.length;
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] /Count ${count} >>`);
+    for (let i = 0; i < count; i++) {
+      const page = pages[i];
+      const pid = 3 + i * 3, cid = pid + 1, iid = pid + 2;
+      obj(pid, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${iid} 0 R >> >> /Contents ${cid} 0 R >>`);
+      const content = `q\n${PW} 0 0 ${PH} 0 0 cm\n/Im0 Do\nQ\n`;
+      obj(cid, `<< /Length ${enc.encode(content).length} >>\nstream\n${content}endstream`);
+      const bytes = new Uint8Array(await page.blob.arrayBuffer());
+      offsets[iid] = len;
+      add(`${iid} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${page.w} /Height ${page.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`);
+      add(bytes);
+      add('\nendstream\nendobj\n');
+    }
+    const size = 3 + count * 3;
+    const xrefStart = len;
+    let xref = `xref\n0 ${size}\n0000000000 65535 f \n`;
+    for (let id = 1; id < size; id++) xref += `${String(offsets[id] || 0).padStart(10, '0')} 00000 n \n`;
+    add(xref);
+    add(`trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`);
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+
+  async function exportQuestionsPdf(qs, withExp, withImages, opts) {
+    opts = opts || {};
+    toast('正在生成 PDF…');
+    await new Promise((r) => setTimeout(r, 30));
+    return buildQuestionsPdf(qs, withExp, withImages, {
+      h1: opts.h1 || '错题本',
+      name: opts.name,
+      onPage: (n) => toast(`正在生成 PDF · 第 ${n} 页`)
+    });
   }
 
   /* ---------- 今日导出：PDF / Word（docx 纯前端离线生成） ---------- */
@@ -4144,7 +4568,9 @@ ${body}
     return out;
   }
 
-  async function buildTodayDocx(qs, withExp, withImages) {
+  async function buildTodayDocx(qs, withExp, withImages, opts) {
+    opts = opts || {};
+    const docTitle = opts.title || '今日必做错题';
     const enc = new TextEncoder();
     const media = [];
     const body = [];
@@ -4152,7 +4578,7 @@ ${body}
     let n = 0;
     let imgId = 0;
 
-    body.push(dxP('今日必做错题', { bold: true, size: 40, font: '黑体', align: 'center', after: 60 }));
+    body.push(dxP(docTitle, { bold: true, size: 40, font: '黑体', align: 'center', after: 60 }));
     body.push(dxP(`${state.today} · 共 ${qs.length} 题 · ${withExp ? '含解析' : '不含解析'}`, { size: 20, color: '777777', align: 'center', after: 240 }));
 
     const groups = new Map();
@@ -4249,7 +4675,7 @@ ${body}
     const nowIso = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     const core = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
-      + '<dc:title>今日必做错题</dc:title><dc:creator>错题本</dc:creator><cp:lastModifiedBy>错题本</cp:lastModifiedBy>'
+      + `<dc:title>${escXml(docTitle)}</dc:title><dc:creator>错题本</dc:creator><cp:lastModifiedBy>错题本</cp:lastModifiedBy>`
       + `<dcterms:created xsi:type="dcterms:W3CDTF">${nowIso}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${nowIso}</dcterms:modified>`
       + '</cp:coreProperties>';
 
@@ -4263,18 +4689,11 @@ ${body}
     ].concat(media));
   }
 
-  async function exportTodayDocx(qs, withExp, withImages) {
-    const blob = await buildTodayDocx(qs, withExp, withImages);
-    const name = `今日错题-${qs.length}题-${L.compactToday()}.docx`;
-    const file = new File([blob], name, { type: blob.type });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: name }); return; } catch (e) { /* 取消分享就退回下载 */ }
-    }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = name; a.rel = 'noopener';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  async function exportTodayDocx(qs, withExp, withImages, opts) {
+    opts = opts || {};
+    const blob = await buildTodayDocx(qs, withExp, withImages, opts);
+    const name = opts.name || `今日错题-${qs.length}题-${L.compactToday()}.docx`;
+    return { blob, name };
   }
 
   function openTodayExportSheet() {
@@ -4297,17 +4716,17 @@ ${body}
         <label class="tiny muted" style="display:flex;align-items:center;gap:8px;margin-top:10px">
           <input type="checkbox" id="tImg" checked style="width:16px;height:16px;flex:none"> 带题目原图（按页分组，可直接打印重做）
         </label>
-        <div class="hint" id="tHint" style="margin-top:10px">PDF：生成 A4 打印版，点右下角“打印 / 存为 PDF”即可保存成 PDF 文件。</div>
-        <button class="btn block primary" id="tGo" style="margin-top:12px">生成 PDF</button>
+        <div class="hint" id="tHint" style="margin-top:10px">PDF / Word 都会直接生成文件；生成后点「分享 / 存储到文件」，就能保存到平板或发到微信。</div>
+        <button class="btn block primary" id="tGo" style="margin-top:12px">生成 PDF（.pdf）</button>
       </div>
     `);
     $$('#tfSeg button').forEach((b) => b.addEventListener('click', () => {
       fmt = b.dataset.fmt;
       $$('#tfSeg button').forEach((x) => x.classList.toggle('on', x === b));
-      $('#tGo').textContent = fmt === 'pdf' ? '生成 PDF' : '生成 Word（.docx）';
+      $('#tGo').textContent = fmt === 'pdf' ? '生成 PDF（.pdf）' : '生成 Word（.docx）';
       $('#tHint').textContent = fmt === 'pdf'
-        ? 'PDF：生成 A4 打印版，点右下角“打印 / 存为 PDF”即可保存成 PDF 文件。'
-        : 'Word：直接下载 .docx，题目图与解析都在文件里，可在 Word / WPS 继续编辑。';
+        ? 'PDF：直接生成 A4 版式的 .pdf 文件，题目图和解析都在里面；生成后点「分享 / 存储到文件」保存。'
+        : 'Word：直接生成 .docx 文件，题目图与解析都在里面，可在 Word / WPS 继续编辑；生成后点「分享 / 存储到文件」保存。';
     }));
     $$('#teSeg button').forEach((b) => b.addEventListener('click', () => {
       withExp = b.dataset.exp === '1';
@@ -4317,22 +4736,29 @@ ${body}
     $('#tGo').addEventListener('click', async () => {
       const list = L.dueList(state.idx.questions, state.today);
       if (!list.length) { closeSheet(); toast('今天没有到期错题'); return; }
-      if (fmt === 'pdf') {
-        closeSheet();
-        printQuestions(list, withExp, withImages, { h1: '今日必做错题', title: `今日错题-${list.length}题-${L.compactToday()}` });
-        return;
-      }
       const btn = $('#tGo');
+      const label = fmt === 'pdf' ? '生成 PDF（.pdf）' : '生成 Word（.docx）';
       btn.disabled = true;
       btn.textContent = '正在生成…';
       try {
-        await exportTodayDocx(list, withExp, withImages);
-        closeSheet();
-        toast(`Word 已生成：${list.length} 题`);
+        if (fmt === 'pdf') {
+          const r = await exportQuestionsPdf(list, withExp, withImages, {
+            h1: '今日必做错题',
+            name: `今日错题-${list.length}题-${L.compactToday()}`
+          });
+          closeSheet();
+          openExportResult({ blob: r.blob, name: r.name, pages: r.pages, title: 'PDF 已生成' });
+        } else {
+          const r = await exportTodayDocx(list, withExp, withImages, {
+            name: `今日错题-${list.length}题-${L.compactToday()}.docx`
+          });
+          closeSheet();
+          openExportResult({ blob: r.blob, name: r.name, title: 'Word 已生成', hint: '可在 WPS / Word 打开，题目图和解析都在。' });
+        }
       } catch (e) {
         btn.disabled = false;
-        btn.textContent = '生成 Word（.docx）';
-        toast('生成失败：' + String((e && e.message) || e).slice(0, 100));
+        btn.textContent = label;
+        toast('导出失败：' + String((e && e.message) || e).slice(0, 100));
       }
     });
   }
