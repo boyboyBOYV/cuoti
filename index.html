@@ -614,10 +614,32 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
   background: rgba(10, 132, 255, .08); border: 1px solid rgba(10, 132, 255, .28);
   border-radius: 14px; backdrop-filter: blur(14px);
 }
+.vision-retry {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 8px; padding: 8px 9px 8px 12px;
+  background: rgba(255, 149, 0, .10); border: 1px solid rgba(255, 149, 0, .26);
+  border-radius: 12px;
+}
+.vision-retry[hidden] { display: none; }
+.vision-retry .vr-t { flex: 1; min-width: 0; font-size: 12px; line-height: 1.45; color: #8a5a00; }
+.vision-retry .btn { flex: none; min-height: 34px; padding: 0 12px; border-radius: 9px; }
 .vb-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .vb-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .vb-actions .btn { flex: 1 1 auto; min-width: 72px; }
 .btn.sm { min-height: 36px; padding: 0 10px; font-size: 13px; border-radius: 10px; }
+
+/* 正在编辑已有题目 */
+.edit-banner {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 12px; padding: 10px 12px;
+  background: rgba(10, 132, 255, .09);
+  border: 1px solid rgba(10, 132, 255, .28);
+  border-radius: 14px;
+}
+.edit-banner[hidden] { display: none; }
+.edit-banner .eb-main { flex: 1; min-width: 0; font-size: 13px; line-height: 1.45; }
+.edit-banner .eb-main b { display: block; color: var(--text); font-size: 14px; margin-bottom: 2px; }
+.edit-banner .eb-main span { color: var(--sub); word-break: break-all; }
 
 /* 题目原图 */
 .qimg { margin: 10px 0 12px; }
@@ -712,6 +734,11 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 
     <!-- 录入 -->
     <section class="view" id="v-add">
+      <div class="edit-banner" id="editBanner" hidden>
+        <div class="eb-main"><b>正在编辑已有题目</b><span id="editBannerId"></span></div>
+        <button class="btn ghost sm" id="btnEditCancel" type="button">取消</button>
+        <button class="btn primary sm" id="btnEditDone" type="button">保存并完成</button>
+      </div>
       <div class="card tight">
         <div class="btn-row three">
           <button class="btn ghost" id="btnCam">拍照识题</button>
@@ -719,6 +746,10 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
           <button class="btn ghost" id="btnPasteMode">粘贴文本</button>
         </div>
         <div class="tiny muted" id="ocrStatus" style="margin-top:8px">拍照或选图后先框选；DeepSeek 直接读图拆题、填表，一页五题也能一次拆开。选了多张会逐张框选。</div>
+        <div class="vision-retry" id="visionRetry" hidden>
+          <span class="vr-t" id="visionRetryText">图片已保留，不用重新拍</span>
+          <button class="btn primary sm" id="btnRetryVision" type="button">重试识题</button>
+        </div>
         <div class="thumb-wrap" id="ocrThumb">
           <img class="thumb" id="ocrImg" alt="">
           <button class="thumb-x" id="btnOcrClear" type="button" aria-label="移除这张图片" title="移除图片">✕</button>
@@ -777,6 +808,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       </div>
 
       <div class="card tight">
+        <div class="hint" id="editHint" hidden style="margin:0 0 8px">编辑模式：保存只更新这道题，不会新增。</div>
         <button class="btn block primary" id="btnSave">保存进错题本</button>
         <div class="btn-row" style="margin-top:8px">
           <button class="btn ghost" id="btnAI">AI 讲解并填表</button>
@@ -2698,6 +2730,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
         <button class="btn primary" data-review="${esc(q.id)}">开始二刷</button>
         <button class="btn ghost" data-copy="${esc(q.id)}">复制 Markdown</button>
       </div>
+      <button class="btn block ghost" data-edit="${esc(q.id)}" style="margin-top:8px">编辑这道题</button>
       <button class="btn block danger" data-del="${esc(q.id)}" style="margin-top:8px">删除这道题</button>
     `);
     loadQImage(q, '#detailImg');
@@ -2904,7 +2937,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   function fillForm(raw) {
-    if (raw.module && MODULES.includes(raw.module)) { state.module = raw.module; }
+    if (raw.module) state.module = raw.module;
     if (raw.question_type) $('#fType').value = raw.question_type;
     if (raw.tags) $('#fTags').value = (Array.isArray(raw.tags) ? raw.tags.join('、') : raw.tags);
     if (raw.material) $('#fMaterial').value = raw.material;
@@ -2912,8 +2945,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (raw.options && typeof raw.options === 'object') {
       ABCD.forEach((k) => { $('#f' + k).value = raw.options[k] || ''; });
     }
-    if (raw.user_answer && ABCD.includes(raw.user_answer)) state.userAnswer = raw.user_answer;
-    if (raw.correct_answer && ABCD.includes(raw.correct_answer)) state.correct = raw.correct_answer;
+    if (raw.user_answer) state.userAnswer = raw.user_answer;
+    if (raw.correct_answer) state.correct = raw.correct_answer;
     if (raw.explanation) $('#fExp').value = raw.explanation;
     if (raw.method) $('#fMethod').value = raw.method;
     if (raw.speed_note && SPEEDS.includes(raw.speed_note)) state.speed = raw.speed_note;
@@ -2933,6 +2966,72 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (st) st.textContent = '拍照或选图后先框选，DeepSeek 会直接拆题、填表；资料分析一篇五题也能一次拆开。';
   }
 
+  function setEditMode(id) {
+    editingId = id || null;
+    const banner = $('#editBanner');
+    if (banner) banner.hidden = !editingId;
+    const label = $('#editBannerId');
+    if (label) label.textContent = editingId ? `${editingId} · 原图保留，改完点「保存修改」` : '';
+    const hint = $('#editHint');
+    if (hint) hint.hidden = !editingId;
+    const btn = $('#btnSave');
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = editingId ? '保存修改' : '保存进错题本';
+    }
+    const x = $('#btnOcrClear');
+    if (x && editingId) x.style.display = 'none';
+  }
+
+  function exitEditMode() {
+    setEditMode(null);
+    clearForm();
+    state.currentId = null;
+  }
+
+  function startEdit(id) {
+    const q = findQ(id);
+    if (!q) { toast('这道题已经不在了'); return; }
+    if (visionQuestions.length && visionSaved.some((v) => !v)) {
+      if (!window.confirm('还有没保存的 AI 识题，开始编辑会丢掉它们。继续？')) return;
+    }
+    closeSheet();
+    clearForm();
+    fillForm(q);
+    setEditMode(q.id);
+    pageKey = q.page_key || '';
+    pageImageSaved = true;
+    state.currentId = q.id;
+    const n = (q.page_keys && q.page_keys.length) || (q.page_key ? 1 : 0);
+    visionStatus(`正在编辑 ${esc(q.id)}：文字改完点「保存修改」。${n ? `原图已保留（${n} 张），` : ''}要换图直接重新拍照/选图。`);
+    showEditImage(q);
+    setTab('add');
+    window.scrollTo(0, 0);
+  }
+
+  function cancelEdit() {
+    if (!editingId) return;
+    if (!window.confirm('取消编辑？这道题还没保存的修改会丢掉。')) return;
+    exitEditMode();
+    toast('已取消编辑，可以录入新题');
+  }
+
+  async function finishEdit() {
+    if (!editingId) { setTab('list'); return; }
+    const btn = $('#btnEditDone');
+    if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
+    let rec = null;
+    try {
+      rec = await saveCurrent(false);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '保存并完成'; }
+    }
+    if (!rec) return;
+    exitEditMode();
+    setTab('list');
+    toast('已保存修改');
+  }
+
   async function saveRecord(raw, opts) {
     const o = opts || {};
     const err = L.validate(raw);
@@ -2945,18 +3044,37 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (raw.user_answer && raw.correct_answer && raw.user_answer === raw.correct_answer) {
       if (!o.silent && !confirm(`你选的是 ${raw.correct_answer}，与正确答案相同。这题不算错题，仍要存档吗？`)) return null;
     }
+    const editing = o.editId ? findQ(o.editId) : null;
+    if (o.editId && !editing) throw new Error('要编辑的题目已经不在了，请刷新后重试');
     if (pendingImage) {
       if (!pageKey) pageKey = newPageKey();
       const pageKeys = pendingPages.length
         ? pendingPages.map((b, i) => pageKey + '-p' + (i + 1))
         : [pageKey];
       raw = Object.assign({}, raw, { page_key: pageKey, page_keys: pageKeys });
+    } else if (editing) {
+      raw = Object.assign({}, raw, {
+        page_key: editing.page_key || null,
+        page_keys: Array.isArray(editing.page_keys) ? editing.page_keys : []
+      });
     }
-    let seq = (state.idx.meta.last_seq || 0) + 1;
-    let rec = L.makeRecord(raw, { today: state.today, seq });
-    while (state.idx.questions.some((q) => q.id === rec.id)) { seq += 1; rec = L.makeRecord(raw, { today: state.today, seq }); }
-    state.idx.meta.last_seq = seq;
-    state.idx.questions.push(rec);
+
+    let rec = null;
+    if (editing) {
+      const fields = [
+        'module', 'question_no', 'question_type', 'material', 'set_id', 'set_title', 'set_index',
+        'page_key', 'page_keys', 'tags', 'question_text', 'options', 'user_answer', 'correct_answer',
+        'explanation', 'method', 'error_reason', 'error_chain', 'error_chain_note', 'fix', 'speed_note'
+      ];
+      fields.forEach((k) => { if (raw[k] !== undefined) editing[k] = raw[k]; });
+      rec = editing;
+    } else {
+      let seq = (state.idx.meta.last_seq || 0) + 1;
+      rec = L.makeRecord(raw, { today: state.today, seq });
+      while (state.idx.questions.some((q) => q.id === rec.id)) { seq += 1; rec = L.makeRecord(raw, { today: state.today, seq }); }
+      state.idx.meta.last_seq = seq;
+      state.idx.questions.push(rec);
+    }
     await persist();
     if (pendingImage && pageKey && !pageImageSaved) {
       if (pendingPages.length) {
@@ -2982,10 +3100,11 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       raw.set_index = cur.set_index || 0;
       if (!raw.question_no && cur.question_no) raw.question_no = cur.question_no;
     }
-    return await saveRecord(raw, { silent });
+    return await saveRecord(raw, { silent, editId: editingId });
   }
 
   async function onSaveClick() {
+    const wasEditing = !!editingId;
     const btn = $('#btnSave');
     btn.disabled = true;
     let rec = null;
@@ -2995,10 +3114,17 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       btn.disabled = false;
     }
     if (!rec) return;
+    if (wasEditing) {
+      visionStatus(`已保存修改 ${esc(rec.id)}。还可以接着改，再点「保存修改」仍然只更新这题。`);
+      toast('已保存修改');
+      return;
+    }
     if (!visionQuestions.length) {
-      toast(`已存档 ${rec.id}｜下次复盘 ${rec.next_review}`);
-      clearForm();
-      setTab('list');
+      setEditMode(rec.id);
+      pageKey = rec.page_key || pageKey;
+      pageImageSaved = true;
+      visionStatus(`已加入错题本 ${esc(rec.id)}。核对发现错字可直接改；再点「保存修改」只更新这题，不会新增。`);
+      toast('已加入错题本，可继续修改');
       return;
     }
     visionSaved[visionIdx] = true;
@@ -3018,6 +3144,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   let pendingImageUrl = '';
   let pageKey = '';
   let pageImageSaved = false;
+  let editingId = null;
+  let editPreviewToken = 0;
   let visionFiles = [];
   let visionBlobs = [];
   let visionQuestions = [];
@@ -3129,9 +3257,29 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     pendingImageUrl = URL.createObjectURL(blob);
     $('#ocrImg').src = pendingImageUrl;
     thumb.style.display = 'block';
+    const x = $('#btnOcrClear');
+    if (x) x.style.display = '';
+  }
+
+  async function showEditImage(q) {
+    const key = (q.page_keys && q.page_keys[0]) || q.page_key;
+    if (!key) return;
+    const token = ++editPreviewToken;
+    try {
+      const blob = await DB.getImage(key);
+      if (!blob || token !== editPreviewToken || editingId !== q.id || pendingImage) return;
+      if (pendingImageUrl) URL.revokeObjectURL(pendingImageUrl);
+      pendingImageUrl = URL.createObjectURL(blob);
+      $('#ocrImg').src = pendingImageUrl;
+      const thumb = $('#ocrThumb');
+      if (thumb) thumb.style.display = 'block';
+      const x = $('#btnOcrClear');
+      if (x) x.style.display = 'none';
+    } catch (e) { /* 原图读不出来不影响改文字 */ }
   }
 
   function clearPendingImage() {
+    editPreviewToken += 1;
     pendingImage = null;
     pendingPages = [];
     if (pendingImageUrl) {
@@ -3160,6 +3308,29 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     visionLastBlobs = [];
     const bar = $('#visionBar');
     if (bar) bar.hidden = true;
+    showVisionRetry(false);
+  }
+
+  function showVisionRetry(show, text) {
+    const box = $('#visionRetry');
+    if (!box) return;
+    box.hidden = !show;
+    if (text) {
+      const t = $('#visionRetryText');
+      if (t) t.textContent = text;
+    }
+    const btn = $('#btnRetryVision');
+    if (btn) {
+      btn.textContent = '重试识题';
+      btn.disabled = !!visionBusy;
+    }
+  }
+
+  function setVisionRetryBusy(busy) {
+    const btn = $('#btnRetryVision');
+    if (!btn) return;
+    btn.disabled = !!busy;
+    btn.textContent = busy ? '重试中…' : '重试识题';
   }
 
   function loadImg(fileOrBlob) {
@@ -3524,6 +3695,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   function startVision(files) {
     const picked = Array.from(files || []).filter((f) => !f.type || /^image\//.test(f.type));
     if (!picked.length) return;
+    if (editingId && !window.confirm('当前正在编辑一道已有题目：这次识别的结果会覆盖本题内容。\n要新增一题，请先点「取消」退出编辑。继续替换？')) return;
     resetVisionState();
     clearPendingImage();
     resetPageState();
@@ -3537,6 +3709,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   async function finishVisionCrops() {
     visionBusy = true;
+    showVisionRetry(false);
     visionLastBlobs = visionBlobs.slice();
     try {
       pendingPages = visionBlobs.slice();
@@ -3550,27 +3723,45 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       startVisionReview(qs);
     } catch (e) {
       const msg = String((e && e.message) || e).slice(0, 140);
-      visionStatus('AI 识题失败：' + esc(msg) + '。图片还在，可点“重试识题”。');
+      visionStatus('AI 识题失败：' + esc(msg) + '。图片已保留，点下方按钮重试。');
+      showVisionRetry(true, '图片已保留，不用重新拍');
       toast('AI 识题失败：' + msg, '重试识题', () => retryVision());
     } finally {
       visionBusy = false;
+      setVisionRetryBusy(false);
       visionBlobs = [];
     }
   }
 
   async function retryVision() {
     if (visionBusy) return;
-    if (!visionLastBlobs.length) { toast('没有可重试的图片，请重新选图'); return; }
+    if (!visionLastBlobs.length) {
+      showVisionRetry(false);
+      toast('没有可重试的图片，请重新选图');
+      return;
+    }
     visionBusy = true;
+    setVisionRetryBusy(true);
     visionStatus('<span class="spinner"></span> 正在重试…');
     try {
+      if (!pendingImage) {
+        pendingPages = visionLastBlobs.slice();
+        const stitched = await stitchBlobs(visionLastBlobs);
+        pendingImage = stitched;
+        pageImageSaved = false;
+        showPendingImage(stitched);
+      }
+      if (!pageKey) pageKey = newPageKey();
       const qs = await analyzeVision(visionLastBlobs);
       startVisionReview(qs);
     } catch (e) {
-      visionStatus('AI 识题失败：' + esc(String(e.message || e).slice(0, 140)));
-      toast('还是失败：' + String(e.message || e).slice(0, 120), '再试一次', () => retryVision());
+      const msg = String((e && e.message) || e).slice(0, 140);
+      visionStatus('AI 识题失败：' + esc(msg) + '。图片已保留，点下方按钮重试。');
+      showVisionRetry(true, '还是没成功，图片还在');
+      toast('还是失败：' + msg, '再试一次', () => retryVision());
     } finally {
       visionBusy = false;
+      setVisionRetryBusy(false);
     }
   }
 
@@ -3588,6 +3779,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   function startVisionReview(qs) {
     if (!qs || !qs.length) throw new Error('AI 没拆出题目，试试框得更准或分两张拍');
+    showVisionRetry(false);
     qs = attachVisionSet(qs);
     visionStatus(`AI 拆出 ${qs.length} 题，已自动填好题干、选项、解析和复盘表，逐题校对后保存。`);
     if (qs.length === 1) {
@@ -5031,6 +5223,11 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
 
       if (e.target.id === 'btnStartAll') { startReview(''); return; }
       if (e.target.closest('#btnTodayExport')) { openTodayExportSheet(); return; }
+      if (e.target.id === 'btnEditCancel') { cancelEdit(); return; }
+      if (e.target.id === 'btnEditDone') { finishEdit(); return; }
+
+      const edit = e.target.closest('[data-edit]');
+      if (edit) { startEdit(edit.dataset.edit); return; }
 
       const rev = e.target.closest('[data-review]');
       if (rev) { startReview(rev.dataset.review); return; }
@@ -5118,6 +5315,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       resetVisionState();
       $('#ocrStatus').textContent = '图片已移除，可以重新拍照或从相册选图。';
       toast('已移除图片');
+    });
+    $('#btnRetryVision').addEventListener('click', (e) => {
+      e.preventDefault();
+      retryVision();
     });
     $('#fileCam').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) startVision([f]); e.target.value = ''; });
     $('#fileAlbum').addEventListener('change', (e) => { const picked = Array.from(e.target.files || []); if (picked.length) startVision(picked); e.target.value = ''; });
