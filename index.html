@@ -4560,6 +4560,9 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       const u = typeof x === 'string' ? enc.encode(x) : x;
       parts.push(u); len += u.length;
     };
+    // 必须有 PDF 文件头；少了它 Chrome / PyMuPDF 能宽容打开，但 GoodNotes 的 PDFKit 会直接拒开
+    add('%PDF-1.4\n');
+    add(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
     const offsets = [];
     const obj = (id, text) => { offsets[id] = len; add(`${id} 0 obj\n${text}\nendobj\n`); };
     const count = pages.length;
