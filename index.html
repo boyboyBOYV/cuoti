@@ -3115,16 +3115,16 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     }
     if (!rec) return;
     if (wasEditing) {
-      visionStatus(`已保存修改 ${esc(rec.id)}。还可以接着改，再点「保存修改」仍然只更新这题。`);
+      exitEditMode();
+      setTab('list');
       toast('已保存修改');
       return;
     }
     if (!visionQuestions.length) {
-      setEditMode(rec.id);
-      pageKey = rec.page_key || pageKey;
-      pageImageSaved = true;
-      visionStatus(`已加入错题本 ${esc(rec.id)}。核对发现错字可直接改；再点「保存修改」只更新这题，不会新增。`);
-      toast('已加入错题本，可继续修改');
+      const savedId = rec.id;
+      exitEditMode();
+      visionStatus(`已存入错题本 ${esc(savedId)}，可以继续拍照或粘贴录入下一题。`);
+      toast('已存入错题本，可继续录下一题');
       return;
     }
     visionSaved[visionIdx] = true;
