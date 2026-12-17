@@ -505,11 +505,32 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 .model-item:active { background: var(--fill); }
 .model-empty { color: var(--muted); font-size: 13px; padding: 20px 4px; text-align: center; }
 
-/* 统计页最近列表 */
-#statsRecent { padding: 4px 0; }
-#statsRecent .item { background: transparent; border-radius: 0; }
-#statsRecent .item + .item { border-top: .5px solid var(--line); }
-#statsRecent .item:first-child { border-top: 0; }
+/* 统计折线图 */
+.chart-card { padding: 16px 14px 10px; }
+.chart-head { padding: 0 2px; }
+.chart-title { font-size: 15px; font-weight: 650; letter-spacing: -.01em; color: var(--text); }
+.chart-sub { margin-top: 2px; font-size: 12px; color: var(--muted); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 2px 2px; font-size: 12px; color: var(--sub); }
+.chart-legend .lg { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.chart-legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.chart-legend b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.dot-blue { background: var(--blue); }
+.dot-green { background: var(--green); }
+.dot-amber { background: var(--amber); }
+.chart-svg { display: block; width: 100%; height: auto; margin-top: 4px; overflow: visible; }
+.chart-grid { stroke: var(--line); stroke-width: .5; stroke-dasharray: 2 4; }
+.chart-base { stroke: var(--line-strong); stroke-width: .5; }
+.chart-tick { fill: var(--muted); font-size: 10.5px; font-family: inherit; font-variant-numeric: tabular-nums; }
+.chart-tick.today { fill: var(--blue); font-weight: 600; }
+.chart-line { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.chart-line.line-blue { stroke: var(--blue); }
+.chart-line.line-green { stroke: var(--green); }
+.chart-line.line-amber { stroke: var(--amber); }
+.chart-dot { stroke: var(--card); stroke-width: 1.6; }
+.chart-dot.dot-blue { fill: var(--blue); }
+.chart-dot.dot-green { fill: var(--green); }
+.chart-dot.dot-amber { fill: var(--amber); }
+.chart-empty { padding: 26px 8px 18px; text-align: center; color: var(--muted); font-size: 13px; }
 
 /* 云端同步 */
 .sync-auto {
@@ -831,12 +852,12 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
     <!-- 统计 -->
     <section class="view" id="v-stats">
       <div class="hero" id="statsTiles"></div>
+      <div class="h2"><span>学习趋势</span></div>
+      <div class="card chart-card" id="statsTrend"></div>
+      <div class="h2"><span>未来复盘计划</span></div>
+      <div class="card chart-card" id="statsPlan"></div>
       <div class="h2"><span>模块分布</span></div>
       <div class="card bars" id="statsModules"></div>
-      <div class="h2"><span>错因分布</span></div>
-      <div class="card bars" id="statsReasons"></div>
-      <div class="h2"><span>最近录入</span></div>
-      <div class="card tight" id="statsRecent"></div>
     </section>
 
     <!-- 设置 -->
@@ -993,6 +1014,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 
   function todayStr() { return ymd(new Date()); }
   function compactToday() { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`; }
+  function compactDate(dateStr) { return String(dateStr || todayStr()).replace(/-/g, ''); }
 
   function addDays(dateStr, n) {
     const [y, m, dd] = dateStr.split('-').map(Number);
@@ -1003,11 +1025,37 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 
   function slug(s) { return String(s || '').replace(/[\\/:*?"<>|\r\n\t]/g, '').trim(); }
 
+  function seqOfId(id) {
+    const m = String(id || '').match(/-(\d+)$/);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  function maxSeqOf(questions) {
+    let max = 0;
+    for (const q of questions || []) max = Math.max(max, seqOfId(q && q.id));
+    return max;
+  }
+
+  /* 新编号：年月日-当日第几题-总第几题，例如 20261217-01-31 */
+  function nextDailySeq(questions, today) {
+    const day = today || todayStr();
+    const datePart = compactDate(day);
+    let max = 0, count = 0;
+    for (const q of questions || []) {
+      const id = String((q && q.id) || '');
+      const m = id.match(/^(\d{8})-(\d+)-(\d+)$/);
+      if (m && m[1] === datePart) max = Math.max(max, parseInt(m[2], 10));
+      if (q && (q.created === day || id.startsWith(datePart + '-'))) count += 1;
+    }
+    return Math.max(max, count) + 1;
+  }
+
   function makeRecord(raw, opts) {
     const today = opts.today || todayStr();
-    const seq = opts.seq;
+    const seq = Number(opts.seq) || 1;
+    const daySeq = Number(opts.daySeq) || 1;
     return {
-      id: `${compactToday()}-${String(seq).padStart(3, '0')}`,
+      id: `${compactDate(today)}-${String(daySeq).padStart(2, '0')}-${String(seq).padStart(2, '0')}`,
       created: today,
       module: slug(raw.module) || '未分类',
       question_no: String(raw.question_no || '').trim(),
@@ -1473,7 +1521,8 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
   }
 
   root.CuotiLogic = {
-    INTERVALS, todayStr, compactToday, addDays, slug, makeRecord, validate,
+    INTERVALS, todayStr, compactToday, compactDate, addDays, slug, makeRecord, validate,
+    seqOfId, maxSeqOf, nextDailySeq,
     applyReview, dueList, stats, exportMarkdown, singleMarkdown, relativeLabel,
     parseLoose, readImport, normalizeQuestions, normalizeQuestion, normOptions, normAnswer
   };
@@ -1996,6 +2045,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       from += size;
     }
     if (changed) {
+      idx.meta = idx.meta || {};
+      if (root.CuotiLogic) idx.meta.last_seq = Math.max(Number(idx.meta.last_seq) || 0, root.CuotiLogic.maxSeqOf(idx.questions));
       await DB.saveIndex(idx);
       snapshot(idx);
       onChange();
@@ -3069,9 +3120,10 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       fields.forEach((k) => { if (raw[k] !== undefined) editing[k] = raw[k]; });
       rec = editing;
     } else {
-      let seq = (state.idx.meta.last_seq || 0) + 1;
-      rec = L.makeRecord(raw, { today: state.today, seq });
-      while (state.idx.questions.some((q) => q.id === rec.id)) { seq += 1; rec = L.makeRecord(raw, { today: state.today, seq }); }
+      let seq = Math.max(state.idx.meta.last_seq || 0, L.maxSeqOf(state.idx.questions)) + 1;
+      const daySeq = L.nextDailySeq(state.idx.questions, state.today);
+      rec = L.makeRecord(raw, { today: state.today, seq, daySeq });
+      while (state.idx.questions.some((q) => q.id === rec.id)) { seq += 1; rec = L.makeRecord(raw, { today: state.today, seq, daySeq }); }
       state.idx.meta.last_seq = seq;
       state.idx.questions.push(rec);
     }
@@ -4986,10 +5038,11 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       const err = L.validate(q);
       if (err) { if (/question_text/.test(err)) why.noText++; else if (/correct_answer/.test(err)) why.noAnswer++; else why.noText++; return; }
       if (q.id && state.idx.questions.some((x) => x.id === q.id)) { why.dup++; return; }
-      let seq = (state.idx.meta.last_seq || 0) + 1;
-      let rec = Object.assign(L.makeRecord(q, { today: state.today, seq }), q);
-      if (!rec.id) rec.id = L.makeRecord(q, { today: state.today, seq }).id;
-      while (state.idx.questions.some((x) => x.id === rec.id)) { seq += 1; rec.id = L.makeRecord(q, { today: state.today, seq }).id; }
+      let seq = Math.max(state.idx.meta.last_seq || 0, L.maxSeqOf(state.idx.questions)) + 1;
+      const daySeq = L.nextDailySeq(state.idx.questions, state.today);
+      let rec = Object.assign(L.makeRecord(q, { today: state.today, seq, daySeq }), q);
+      if (!rec.id) rec.id = L.makeRecord(q, { today: state.today, seq, daySeq }).id;
+      while (state.idx.questions.some((x) => x.id === rec.id)) { seq += 1; rec.id = L.makeRecord(q, { today: state.today, seq, daySeq }).id; }
       rec.status = q.status || rec.status;
       rec.next_review = q.next_review || rec.next_review;
       rec.interval_index = typeof q.interval_index === 'number' ? q.interval_index : rec.interval_index;
@@ -5030,12 +5083,228 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
   }
 
   /* ---------- 统计 ---------- */
+  function dayNum(s) {
+    const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : null;
+  }
+  function daysBetween(a, b) {
+    const x = dayNum(a), y = dayNum(b);
+    return x === null || y === null ? 0 : Math.round(y - x);
+  }
+  function monthDay(s) {
+    const m = String(s || '').match(/^\d{4}-(\d{2})-(\d{2})/);
+    return m ? `${+m[1]}/${+m[2]}` : '';
+  }
+  function createdDateOf(q) {
+    const c = String((q && q.created) || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(c)) return c;
+    const m = String((q && q.id) || '').match(/^(\d{4})(\d{2})(\d{2})/);
+    return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+  }
+  function buildTrend(questions, today) {
+    const addedBy = {}, reviewedBy = {};
+    let earliest = '';
+    for (const q of questions || []) {
+      const c = createdDateOf(q);
+      if (c && c <= today) {
+        addedBy[c] = (addedBy[c] || 0) + 1;
+        if (!earliest || c < earliest) earliest = c;
+      }
+      const hist = Array.isArray(q && q.review_history) ? q.review_history : [];
+      for (const h of hist) {
+        const d = String((h && h.date) || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today) continue;
+        if (!reviewedBy[d]) reviewedBy[d] = new Set();
+        reviewedBy[d].add(q.id || (d + '|' + (q.question_text || '')));
+        if (!earliest || d < earliest) earliest = d;
+      }
+    }
+    const diff = earliest ? daysBetween(earliest, today) : 0;
+    const span = Math.min(13, Math.max(6, diff));
+    const dates = [];
+    for (let i = span; i >= 0; i--) dates.push(L.addDays(today, -i));
+    const added = dates.map((d) => addedBy[d] || 0);
+    const reviewed = dates.map((d) => (reviewedBy[d] ? reviewedBy[d].size : 0));
+    return {
+      dates, added, reviewed, start: dates[0],
+      totalAdded: added.reduce((a, b) => a + b, 0),
+      totalReviewed: reviewed.reduce((a, b) => a + b, 0)
+    };
+  }
+  function buildPlan(questions, today) {
+    const byDay = {};
+    let overdue = 0, latest = today, total = 0;
+    for (const q of questions || []) {
+      if (!q || q.status === '已掌握') continue;
+      const d = String(q.next_review || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+      const key = d < today ? today : d;
+      byDay[key] = (byDay[key] || 0) + 1;
+      total += 1;
+      if (d < today) overdue += 1;
+      if (key > latest) latest = key;
+    }
+    const span = Math.max(7, Math.min(60, daysBetween(today, latest)));
+    const dates = [];
+    for (let i = 0; i <= span; i++) dates.push(L.addDays(today, i));
+    const planned = dates.map((d) => byDay[d] || 0);
+    return { dates, planned, todayCount: byDay[today] || 0, overdue, total, span };
+  }
+  function niceMax(v) {
+    if (v <= 1) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    const f = v / p;
+    const n = f <= 1 ? 1 : f <= 2 ? 2 : f <= 3 ? 3 : f <= 5 ? 5 : f <= 6 ? 6 : f <= 8 ? 8 : 10;
+    return n * p;
+  }
+  function smoothLine(pts) {
+    if (!pts.length) return '';
+    if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const dx = (b.x - a.x) / 3;
+      d += ` C ${(a.x + dx).toFixed(1)} ${a.y.toFixed(1)}, ${(b.x - dx).toFixed(1)} ${b.y.toFixed(1)}, ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+    }
+    return d;
+  }
+  function chartSvg(opt) {
+    const dates = opt.dates || [];
+    const series = opt.series || [];
+    const W = Math.max(260, Math.round(opt.width || 320));
+    const H = opt.height || 222;
+    const padL = 30, padR = 12, padT = 14, padB = 28;
+    const pw = W - padL - padR, ph = H - padT - padB;
+    const n = dates.length;
+    const xAt = (i) => n <= 1 ? padL + pw / 2 : padL + pw * i / (n - 1);
+    const maxVal = Math.max(1, ...series.reduce((arr, s) => arr.concat(s.values || []), []));
+    const yMax = niceMax(maxVal);
+    const yAt = (v) => padT + ph - (v / yMax) * ph;
+    const baseY = padT + ph;
+    const ticks = yMax <= 1 ? [0, 1] : [0, yMax / 2, yMax];
+    const tickText = (v) => Number.isInteger(v) ? String(v) : v.toFixed(1);
+
+    let out = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(opt.title || '折线图')}">`;
+    out += '<defs>';
+    for (const s of series) {
+      if (!s.area) continue;
+      out += `<linearGradient id="${s.grad}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style="stop-color:var(--${s.cls});stop-opacity:.22"/><stop offset="100%" style="stop-color:var(--${s.cls});stop-opacity:0"/></linearGradient>`;
+    }
+    out += '</defs>';
+
+    for (const t of ticks) {
+      const y = yAt(t).toFixed(1);
+      out += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" class="${t === 0 ? 'chart-base' : 'chart-grid'}"/>`;
+      out += `<text x="${padL - 8}" y="${(yAt(t) + 3.5).toFixed(1)}" text-anchor="end" class="chart-tick">${tickText(t)}</text>`;
+    }
+
+    const labelIdx = [];
+    if (n <= 7) for (let i = 0; i < n; i++) labelIdx.push(i);
+    else {
+      const count = W < 420 ? 4 : 6;
+      for (let k = 0; k < count; k++) {
+        const idx = count === 1 ? 0 : Math.round(k * (n - 1) / (count - 1));
+        if (!labelIdx.includes(idx)) labelIdx.push(idx);
+      }
+    }
+    for (const i of labelIdx) {
+      const isToday = dates[i] === opt.today;
+      const anchor = i === 0 ? 'start' : (i === n - 1 ? 'end' : 'middle');
+      const x = i === 0 ? padL - 2 : (i === n - 1 ? W - padR + 2 : xAt(i));
+      out += `<text x="${x.toFixed(1)}" y="${(H - 8).toFixed(1)}" text-anchor="${anchor}" class="chart-tick${isToday ? ' today' : ''}">${esc(isToday ? '今天' : monthDay(dates[i]))}</text>`;
+    }
+
+    for (const s of series) {
+      const pts = (s.values || []).map((v, i) => ({ x: xAt(i), y: yAt(v), v }));
+      const d = smoothLine(pts);
+      if (s.area && pts.length) {
+        const first = pts[0], last = pts[pts.length - 1];
+        out += `<path d="${d} L ${last.x.toFixed(1)} ${baseY.toFixed(1)} L ${first.x.toFixed(1)} ${baseY.toFixed(1)} Z" fill="url(#${s.grad})"/>`;
+      }
+      out += `<path d="${d}" class="chart-line line-${s.cls}"/>`;
+    }
+    for (const s of series) {
+      (s.values || []).forEach((v, i) => {
+        if (!v) return;
+        const tip = `${monthDay(dates[i])} ${s.label} ${v} 题`;
+        out += `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="2.8" class="chart-dot dot-${s.cls}"><title>${esc(tip)}</title></circle>`;
+      });
+    }
+    out += '</svg>';
+    return out;
+  }
+
+  function renderTrendChart() {
+    const box = $('#statsTrend');
+    if (!box) return;
+    const t = buildTrend(state.idx.questions, state.today);
+    const width = Math.max(260, Math.round((box.clientWidth || 320) - 28));
+    const svg = chartSvg({
+      width, dates: t.dates, today: state.today, title: '每日新增与复盘折线图',
+      series: [
+        { label: '新增', cls: 'blue', values: t.added, area: true, grad: 'trendAdded' },
+        { label: '复盘', cls: 'green', values: t.reviewed, area: false }
+      ]
+    });
+    box.innerHTML = `
+      <div class="chart-head">
+        <div class="chart-title">每日新增与复盘</div>
+        <div class="chart-sub">${monthDay(t.start)} — ${monthDay(state.today)} · 单位：题</div>
+      </div>
+      <div class="chart-legend">
+        <span class="lg"><i class="dot dot-blue"></i><span>新增</span><b>${t.totalAdded}</b></span>
+        <span class="lg"><i class="dot dot-green"></i><span>复盘</span><b>${t.totalReviewed}</b></span>
+      </div>
+      ${svg}`;
+  }
+
+  function renderPlanChart() {
+    const box = $('#statsPlan');
+    if (!box) return;
+    const p = buildPlan(state.idx.questions, state.today);
+    if (!p.total) {
+      box.innerHTML = `
+        <div class="chart-head">
+          <div class="chart-title">未来复盘计划</div>
+          <div class="chart-sub">按每道题的「下次复盘」日期汇总</div>
+        </div>
+        <div class="chart-empty">暂无待复盘计划</div>`;
+      return;
+    }
+    const width = Math.max(260, Math.round((box.clientWidth || 320) - 28));
+    const svg = chartSvg({
+      width, dates: p.dates, today: state.today, title: '未来复盘计划折线图',
+      series: [{ label: '计划复盘', cls: 'amber', values: p.planned, area: true, grad: 'planAmber' }]
+    });
+    const overdueText = p.overdue ? `（含 ${p.overdue} 题已到期）` : '';
+    box.innerHTML = `
+      <div class="chart-head">
+        <div class="chart-title">未来复盘计划</div>
+        <div class="chart-sub">今天 ${p.todayCount} 题待复盘${overdueText} · 往后按计划日期汇总</div>
+      </div>
+      <div class="chart-legend">
+        <span class="lg"><i class="dot dot-amber"></i><span>计划复盘</span><b>${p.total}</b></span>
+        <span class="lg"><span class="muted">未来 ${p.span} 天</span></span>
+      </div>
+      ${svg}`;
+  }
+
+  let statsResizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (state.tab !== 'stats') return;
+    clearTimeout(statsResizeTimer);
+    statsResizeTimer = setTimeout(() => { renderTrendChart(); renderPlanChart(); }, 120);
+  });
+
   function renderStats() {
     const st = L.stats(state.idx.questions, state.today);
     $('#statsTiles').innerHTML = `
       <div class="tile"><div class="n">${st.total}</div><div class="k">错题总数</div></div>
       <div class="tile hot"><div class="n">${st.due_today}</div><div class="k">今日到期</div></div>
       <div class="tile accent"><div class="n">${st.mastered}</div><div class="k">已掌握</div></div>`;
+
+    renderTrendChart();
+    renderPlanChart();
 
     const maxOf = (obj) => Math.max(1, ...Object.values(obj));
     const bars = (obj, cls) => {
@@ -5049,10 +5318,6 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         </div>`).join('');
     };
     $('#statsModules').innerHTML = bars(st.by_module, '');
-    $('#statsReasons').innerHTML = bars(st.by_reason, 'red');
-    $('#statsRecent').innerHTML = st.recent.length
-      ? st.recent.slice().reverse().map((r) => `<button class="item" data-detail="${esc(r.id)}"><div class="l1"><span class="mod">${esc(r.module)} · ${esc(r.question_type)}</span><span class="chip gray">${esc(r.status)}</span></div><div class="meta"><span>${esc(r.id)}</span></div></button>`).join('')
-      : '<div class="muted tiny">还没有录入</div>';
   }
 
   /* ---------- 设置 ---------- */
