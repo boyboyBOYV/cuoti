@@ -2527,6 +2527,40 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     return setMembersOf(q).some(hasQImage);
   }
 
+  // 一道题引用到的页面原图 key（多图题共用同一组 page_keys）
+  function qPageKeys(q) {
+    if (!q) return [];
+    const list = (Array.isArray(q.page_keys) && q.page_keys.length)
+      ? q.page_keys
+      : (q.page_key ? [q.page_key] : []);
+    return Array.from(new Set(list.map((x) => String(x || '').trim()).filter(Boolean)));
+  }
+
+  // 导出分组：同一 set_id 或共用同一张原图的题并成一组，保证题组共用的一组图只排一次
+  function exportGroupsOf(qs) {
+    const n = qs.length;
+    const parent = Array.from({ length: n }, (_, i) => i);
+    const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+    const union = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[b] = a; };
+    const owner = new Map();
+    qs.forEach((q, i) => {
+      const keys = qPageKeys(q);
+      if (q.page_key) keys.push(String(q.page_key).trim());
+      if (q.set_id) keys.push('set:' + String(q.set_id).trim());
+      keys.filter(Boolean).forEach((k) => {
+        if (owner.has(k)) union(owner.get(k), i);
+        else owner.set(k, i);
+      });
+    });
+    const buckets = new Map();
+    qs.forEach((q, i) => {
+      const root = find(i);
+      if (!buckets.has(root)) buckets.set(root, []);
+      buckets.get(root).push(q);
+    });
+    return Array.from(buckets.values());
+  }
+
   function listItemHtml(q, inSet, pos) {
     const head = inSet
       ? `${q.question_no ? '第 ' + q.question_no + ' 题' : '第 ' + pos + ' 题'}${q.question_type ? ' · ' + q.question_type : ''}`
@@ -4328,24 +4362,20 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     opts = opts || {};
     const go = async () => {
       if (withImages) toast('正在整理题目图片…');
-      const groups = new Map();
-      qs.forEach((q) => {
-        const k = q.set_id ? 'set:' + q.set_id : (q.page_key ? 'page:' + q.page_key : 'q:' + q.id);
-        if (!groups.has(k)) groups.set(k, []);
-        groups.get(k).push(q);
-      });
+      const groups = exportGroupsOf(qs);
+      const exportedImageKeys = new Set();
       let body = '';
       let n = 0;
       const key = [];
-      for (const [k, list] of groups) {
+      for (const list of groups) {
         let img = '';
         if (withImages) {
-          const first = list[0];
-          const keys = (first.page_keys && first.page_keys.length) ? first.page_keys : (first.page_key ? [first.page_key] : []);
+          const keys = Array.from(new Set(list.flatMap(qPageKeys)));
           for (const key of keys) {
+            if (exportedImageKeys.has(key)) continue;
             try {
               const blob = await DB.getImage(key);
-              if (blob) img += `<img src="${await blobToDataUrl(blob)}" alt="题目原图">`;
+              if (blob) { img += `<img src="${await blobToDataUrl(blob)}" alt="题目原图">`; exportedImageKeys.add(key); }
             } catch (e) { /* 没图就跳过 */ }
           }
         }
@@ -4652,24 +4682,24 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     y += 26;
     ctx.textAlign = 'left';
 
-    const groups = new Map();
-    qs.forEach((q) => {
-      const k = q.set_id ? 'set:' + q.set_id : (q.page_key ? 'page:' + q.page_key : 'q:' + q.id);
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(q);
-    });
+    const groups = exportGroupsOf(qs);
+    const exportedImageKeys = new Set();
 
     let n = 0;
     const key = [];
-    for (const [gk, list] of groups) {
+    for (const list of groups) {
       let imgLoaded = false;
       if (withImages) {
-        const first = list[0];
-        const keys = (first.page_keys && first.page_keys.length) ? first.page_keys : (first.page_key ? [first.page_key] : []);
+        const keys = Array.from(new Set(list.flatMap(qPageKeys)));
         for (const pk of keys) {
+          if (exportedImageKeys.has(pk)) continue;
           try {
             const blob = await DB.getImage(pk);
-            if (blob) { await drawImageBlock(await pdfImage(await blobToDataUrl(blob))); imgLoaded = true; }
+            if (blob) {
+              await drawImageBlock(await pdfImage(await blobToDataUrl(blob)));
+              exportedImageKeys.add(pk);
+              imgLoaded = true;
+            }
           } catch (e) { /* 没图就跳过 */ }
         }
       }
@@ -4933,19 +4963,15 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     body.push(dxP(docTitle, { bold: true, size: 40, font: '黑体', align: 'center', after: 60 }));
     body.push(dxP(`${state.today} · 共 ${qs.length} 题 · ${withExp ? '含解析' : '不含解析'}`, { size: 20, color: '777777', align: 'center', after: 240 }));
 
-    const groups = new Map();
-    qs.forEach((q) => {
-      const k = q.set_id ? 'set:' + q.set_id : (q.page_key ? 'page:' + q.page_key : 'q:' + q.id);
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(q);
-    });
+    const groups = exportGroupsOf(qs);
+    const exportedImageKeys = new Set();
 
-    for (const list of groups.values()) {
+    for (const list of groups) {
       let imgLoaded = false;
       if (withImages) {
-        const first = list[0];
-        const keys = (first.page_keys && first.page_keys.length) ? first.page_keys : (first.page_key ? [first.page_key] : []);
+        const keys = Array.from(new Set(list.flatMap(qPageKeys)));
         for (const pk of keys) {
+          if (exportedImageKeys.has(pk)) continue;
           let blob = null;
           try { blob = await DB.getImage(pk); } catch (e) { blob = null; }
           if (!blob) continue;
@@ -4958,6 +4984,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
           if (cy > DX_MAX_H) { cy = DX_MAX_H; cx = Math.round(cy * im.w / im.h); }
           media.push({ name: `word/media/image${imgId}.jpeg`, data: dataUrlBytes(im.dataUrl) });
           body.push(dxImg(`rIdImg${imgId}`, imgId, cx, cy));
+          exportedImageKeys.add(pk);
           imgLoaded = true;
         }
       }
