@@ -384,6 +384,8 @@ a { color: var(--blue); text-decoration: none; }
 .toast-act { border: 0; background: transparent; color: #8FB0FF; font-weight: 700; font-size: 14px; padding: 0 0 0 8px; white-space: nowrap; }
 
 .hint { font-size: 12px; color: var(--muted); line-height: 1.55; margin-top: 6px; }
+.attach-note { font-size: 12px; color: var(--sub); background: var(--fill); border-radius: 10px; padding: 8px 10px; margin: 0 0 8px; line-height: 1.55; }
+.attach-note.on { color: var(--blue); background: var(--blue-weak); }
 .warn { font-size: 13px; color: var(--red); background: var(--red-weak); padding: 9px 11px; border-radius: 10px; margin-top: 8px; display: none; }
 .warn.on { display: block; }
 
@@ -766,6 +768,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
           <button class="btn ghost" id="btnAlbum">相册选图</button>
           <button class="btn ghost" id="btnPasteMode">粘贴文本</button>
         </div>
+        <button class="btn ghost" id="btnAttachOnly" type="button" style="margin-top:8px;width:100%">配原图（不调用 API，留给 JSON 导入）</button>
         <div class="tiny muted" id="ocrStatus" style="margin-top:8px">拍照或选图后先框选；DeepSeek 直接读图拆题、填表，一页五题也能一次拆开。选了多张会逐张框选。</div>
         <div class="vision-retry" id="visionRetry" hidden>
           <span class="vr-t" id="visionRetryText">图片已保留，不用重新拍</span>
@@ -840,12 +843,17 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 
       <details class="adv card tight">
         <summary>粘贴 JSON（豆包整理好的结果）</summary>
+        <div class="attach-note" id="jsonImgHint">未配原图：粘 JSON 导入只存文字；需要保留表格/材料页时，先点「配原图（不调 API）」。</div>
+        <div class="btn-row" style="margin-bottom:8px">
+          <button class="btn ghost" id="btnJsonImg" type="button">配原图（免API）</button>
+          <button class="btn ghost" id="btnJsonImgClear" type="button">移除配图</button>
+        </div>
         <textarea class="textarea" id="jsonPaste" style="min-height:120px" placeholder='整段贴进来就行：单个对象、数组、```json 围栏、前后带说明文字都能认'></textarea>
         <div class="btn-row" style="margin-top:8px">
           <button class="btn ghost" id="btnJsonClip" type="button">从剪贴板读</button>
           <button class="btn ghost" id="btnJsonAdd" type="button">导入并保存</button>
         </div>
-        <div class="hint">豆包返回一个 JSON 就粘一个；返回数组就整批导入。中文字段名（题干／正确答案／模块）也认，实在只有题干和答案两项也能存。</div>
+        <div class="hint">豆包返回一个 JSON 就粘一个；返回数组就整批导入。中文字段名（题干／正确答案／模块）也认，实在只有题干和答案两项也能存。配了原图时，本次导入的题会共用这组图一起保存。</div>
       </details>
     </section>
 
@@ -1003,6 +1011,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 <div id="printDoc" class="print-doc" aria-hidden="true"></div>
 <input type="file" id="fileCam" accept="image/*" capture="environment" style="display:none">
 <input type="file" id="fileAlbum" accept="image/*" multiple style="display:none">
+<input type="file" id="fileAttach" accept="image/*" multiple style="display:none">
 <input type="file" id="fileImport" accept=".json,.txt,.md,.markdown,.csv,application/json,text/plain,text/markdown" style="display:none">
 
 <script>/* 错题本核心逻辑：与 scripts/cli.js 逐条对齐（间隔、归档、统计、导出） */
@@ -3206,6 +3215,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   let visionTotal = 0;
   let visionBusy = false;
   let visionLastBlobs = [];
+  let attachImageBusy = false;
 
   const newPageKey = () => 'pg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
   const newSetId = () => 'set-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
@@ -3311,6 +3321,82 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     thumb.style.display = 'block';
     const x = $('#btnOcrClear');
     if (x) x.style.display = '';
+    updateJsonAttachHint();
+  }
+
+  function updateJsonAttachHint() {
+    const box = $('#jsonImgHint');
+    if (!box) return;
+    const n = pendingPages.length || (pendingImage ? 1 : 0);
+    if (n) {
+      box.classList.add('on');
+      box.textContent = `已配原图 ${n} 张（未调用 API）：点「导入并保存」会把图和题一起存进错题本；本次导入的多道题共用这组图。`;
+    } else {
+      box.classList.remove('on');
+      box.textContent = '未配原图：粘 JSON 导入只存文字；需要保留表格/材料页时，先点「配原图（不调 API）」。';
+    }
+  }
+
+  // 只保留原图、不调用 AI：给「粘贴 JSON」导入配表格页/材料页
+  async function attachImageOnly(files) {
+    const picked = Array.from(files || []).filter((f) => !f.type || /^image\//.test(f.type));
+    if (!picked.length) { toast('没有选到图片'); return; }
+    if (attachImageBusy || visionBusy) { toast('正在处理图片或识题，稍等一下'); return; }
+    if (editingId) { toast('正在编辑已有题目，先点「取消」退出编辑再配图导入 JSON'); return; }
+    if (visionQuestions.length && visionSaved.some((v) => !v)) {
+      if (!window.confirm('还有没保存的 AI 识题，重新配图会丢掉它们。继续？')) return;
+    }
+    attachImageBusy = true;
+    const btnA = $('#btnAttachOnly');
+    const btnB = $('#btnJsonImg');
+    if (btnA) btnA.disabled = true;
+    if (btnB) btnB.disabled = true;
+    try {
+      resetVisionState();
+      clearPendingImage();
+      resetPageState();
+      visionStatus('<span class="spinner"></span> 正在处理原图…');
+      const blobs = [];
+      let failed = 0;
+      for (const f of picked) {
+        try {
+          const { img, url } = await loadImg(f);
+          try {
+            const rect = { sx: 0, sy: 0, sw: img.naturalWidth, sh: img.naturalHeight };
+            blobs.push(await cropToBlob(img, rect, 1800, 0.86));
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        } catch (e) {
+          failed += 1;
+        }
+      }
+      if (!blobs.length) {
+        visionStatus('图片没读出来：HEIC 等格式先在相册里另存为 JPG/PNG 再选。');
+        updateJsonAttachHint();
+        toast('图片读不出来');
+        return;
+      }
+      pendingPages = blobs.slice();
+      let preview = blobs[0];
+      if (blobs.length > 1) {
+        try { preview = await stitchBlobs(blobs); } catch (e) { preview = blobs[0]; }
+      }
+      pendingImage = preview;
+      pageKey = newPageKey();
+      pageImageSaved = false;
+      showPendingImage(preview);
+      const skippedTxt = failed ? `（有 ${failed} 张没读出来，已跳过）` : '';
+      visionStatus(`已配原图 ${blobs.length} 张（未调用 API）${skippedTxt}。把整理好的 JSON 粘到下方「粘贴 JSON」里，点「导入并保存」，图片会一起存进错题本。`);
+      const det = $('#jsonPaste') && $('#jsonPaste').closest('details');
+      if (det) det.open = true;
+      updateJsonAttachHint();
+      toast(`已配原图 ${blobs.length} 张，粘贴 JSON 后导入即可`);
+    } finally {
+      attachImageBusy = false;
+      if (btnA) btnA.disabled = false;
+      if (btnB) btnB.disabled = false;
+    }
   }
 
   async function showEditImage(q) {
@@ -3342,6 +3428,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (thumb) thumb.style.display = 'none';
     const img = $('#ocrImg');
     if (img) img.removeAttribute('src');
+    updateJsonAttachHint();
   }
 
   function resetPageState() {
@@ -5015,7 +5102,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     fileOut(`错题本备份-${L.compactToday()}.json`, JSON.stringify(data, null, 2), 'application/json');
   }
 
-  async function importPayload(data, fallback) {
+  async function importPayload(data, fallback, opts) {
     const qs = typeof data === 'string' ? L.readImport(data) : L.normalizeQuestions(data);
     if (!qs.length) throw new Error('没有可导入的题目（需要单个对象、数组或 questions 字段）');
     // 豆包偶尔漏题干：单题导入时用当前表单里的题干/选项补上
@@ -5031,18 +5118,38 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       if ((empty(q.module) || q.module === '未分类') && fallback.module) q.module = fallback.module;
       if ((empty(q.question_type) || q.question_type === '未分类') && fallback.question_type) q.question_type = fallback.question_type;
     }
+    attachImportedSets(qs);
+
+    // 本次导入带原图：导入前选好的表格/材料页绑定到本次成功导入的所有题，多题共用同一组图
+    let importPage = null;
+    let importBlobs = [];
+    if (opts && opts.attachImage && (pendingPages.length || pendingImage)) {
+      const useSuffix = pendingPages.length > 0;
+      importBlobs = useSuffix ? pendingPages.slice() : [pendingImage];
+      if (importBlobs.length) {
+        if (!pageKey) pageKey = newPageKey();
+        const keys = useSuffix
+          ? importBlobs.map((b, i) => pageKey + '-p' + (i + 1))
+          : [pageKey];
+        importPage = { page_key: pageKey, page_keys: keys };
+      }
+    }
+
     let added = 0;
     const why = { noText: 0, noAnswer: 0, dup: 0 };
-    attachImportedSets(qs);
+    const toAdd = [];
+    const prevLastSeq = state.idx.meta.last_seq;
     qs.forEach((q) => {
       const err = L.validate(q);
       if (err) { if (/question_text/.test(err)) why.noText++; else if (/correct_answer/.test(err)) why.noAnswer++; else why.noText++; return; }
-      if (q.id && state.idx.questions.some((x) => x.id === q.id)) { why.dup++; return; }
-      let seq = Math.max(state.idx.meta.last_seq || 0, L.maxSeqOf(state.idx.questions)) + 1;
-      const daySeq = L.nextDailySeq(state.idx.questions, state.today);
-      let rec = Object.assign(L.makeRecord(q, { today: state.today, seq, daySeq }), q);
-      if (!rec.id) rec.id = L.makeRecord(q, { today: state.today, seq, daySeq }).id;
-      while (state.idx.questions.some((x) => x.id === rec.id)) { seq += 1; rec.id = L.makeRecord(q, { today: state.today, seq, daySeq }).id; }
+      const all = state.idx.questions.concat(toAdd);
+      if (q.id && all.some((x) => x.id === q.id)) { why.dup++; return; }
+      const src = importPage ? Object.assign({}, q, { page_key: importPage.page_key, page_keys: importPage.page_keys }) : q;
+      let seq = Math.max(state.idx.meta.last_seq || 0, L.maxSeqOf(all)) + 1;
+      const daySeq = L.nextDailySeq(all, state.today);
+      let rec = Object.assign(L.makeRecord(src, { today: state.today, seq, daySeq }), src);
+      if (!rec.id) rec.id = L.makeRecord(src, { today: state.today, seq, daySeq }).id;
+      while (all.some((x) => x.id === rec.id)) { seq += 1; rec.id = L.makeRecord(src, { today: state.today, seq, daySeq }).id; }
       rec.status = q.status || rec.status;
       rec.next_review = q.next_review || rec.next_review;
       rec.interval_index = typeof q.interval_index === 'number' ? q.interval_index : rec.interval_index;
@@ -5050,23 +5157,51 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       rec.consecutive_correct = q.consecutive_correct || 0;
       rec.review_history = Array.isArray(q.review_history) ? q.review_history : [];
       state.idx.meta.last_seq = Math.max(seq, seqOfId(rec.id), state.idx.meta.last_seq);
-      state.idx.questions.push(rec);
+      toAdd.push(rec);
       added++;
     });
-    await persist();
+
+    let imageCount = 0;
+    if (added > 0) {
+      if (importPage) {
+        const savedKeys = [];
+        try {
+          for (let i = 0; i < importBlobs.length; i++) {
+            await DB.saveImage(importPage.page_keys[i], importBlobs[i]);
+            savedKeys.push(importPage.page_keys[i]);
+          }
+        } catch (e) {
+          for (const k of savedKeys) { try { await DB.delImage(k); } catch (_) { /* 清理失败不影响提示 */ } }
+          state.idx.meta.last_seq = prevLastSeq;
+          throw new Error('原图保存失败：' + String((e && e.message) || e).slice(0, 60));
+        }
+        imageCount = importBlobs.length;
+      }
+      toAdd.forEach((rec) => state.idx.questions.push(rec));
+      await persist();
+      if (importPage) {
+        pageImageSaved = true;
+        clearPendingImage();
+        resetPageState();
+        resetVisionState();
+        visionStatus(`已导入 ${added} 题，原图 ${imageCount} 张已一起保存。`);
+        updateJsonAttachHint();
+      }
+    }
     const skipped = why.noText + why.noAnswer + why.dup;
     const parts = [];
     if (why.noText) parts.push(`缺题干 ${why.noText}`);
     if (why.noAnswer) parts.push(`缺正确答案 ${why.noAnswer}`);
     if (why.dup) parts.push(`编号重复 ${why.dup}`);
-    return { added, skipped, why, detail: parts.join('、') };
+    return { added, skipped, why, detail: parts.join('、'), imageCount };
   }
 
   function importMsg(r) {
+    const img = r && r.imageCount ? `，已带原图 ${r.imageCount} 张` : '';
     if (!r.added && !r.skipped) return '没读到题目';
-    if (!r.skipped) return `已导入 ${r.added} 题`;
+    if (!r.skipped) return `已导入 ${r.added} 题${img}`;
     if (!r.added) return `一题都没导入（${r.detail}）`;
-    return `已导入 ${r.added} 题，跳过 ${r.skipped} 题（${r.detail}）`;
+    return `已导入 ${r.added} 题，跳过 ${r.skipped} 题（${r.detail}）${img}`;
   }
 
   function seqOfId(id) {
@@ -5590,6 +5725,25 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     });
     $('#fileCam').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) startVision([f]); e.target.value = ''; });
     $('#fileAlbum').addEventListener('change', (e) => { const picked = Array.from(e.target.files || []); if (picked.length) startVision(picked); e.target.value = ''; });
+    const askAttachOnly = () => {
+      if (editingId) { toast('正在编辑已有题目，先点「取消」退出编辑再配图导入 JSON'); return; }
+      if (visionBusy || attachImageBusy) { toast('正在处理图片或识题，稍等一下'); return; }
+      $('#fileAttach').click();
+    };
+    $('#btnAttachOnly').addEventListener('click', askAttachOnly);
+    $('#btnJsonImg').addEventListener('click', askAttachOnly);
+    $('#btnJsonImgClear').addEventListener('click', () => {
+      if (!pendingImage && !pendingPages.length) { toast('还没有配图'); return; }
+      if (visionQuestions.length && visionSaved.some((v) => !v)) {
+        if (!window.confirm('还有没保存的 AI 识题，移除配图后它们会变成无图题。继续？')) return;
+      }
+      clearPendingImage();
+      resetPageState();
+      resetVisionState();
+      visionStatus('已移除配图，可以重新配原图或直接粘贴文字。');
+      toast('已移除配图');
+    });
+    $('#fileAttach').addEventListener('change', (e) => { const picked = Array.from(e.target.files || []); e.target.value = ''; if (picked.length) attachImageOnly(picked); });
     $('#vbPrev').addEventListener('click', () => visionMove(-1));
     $('#vbNext').addEventListener('click', () => visionMove(1));
     $('#vbAll').addEventListener('click', saveAllVision);
@@ -5623,8 +5777,11 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     $('#btnJsonAdd').addEventListener('click', async () => {
       const txt = $('#jsonPaste').value.trim();
       if (!txt) { toast('先粘贴 JSON'); return; }
+      const btn = $('#btnJsonAdd');
+      if (btn.disabled) return;
+      btn.disabled = true;
       try {
-        const r = await importPayload(txt, gather());
+        const r = await importPayload(txt, gather(), { attachImage: true });
         const msg = importMsg(r);
         const tip = (!r.added && r.why && r.why.noText) ? '：这份 JSON 没带题干，先在表单填好题干再导入，会自动补上' : '';
         $('#dataMsg').textContent = msg + tip;
@@ -5632,6 +5789,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         toast(msg + tip);
         if (r.added) setTab('list');
       } catch (e) { toast('导入失败：' + String((e && e.message) || e).slice(0, 110)); }
+      finally { btn.disabled = false; }
     });
 
     $('#btnApiSave').addEventListener('click', () => {
