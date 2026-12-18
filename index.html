@@ -2517,6 +2517,16 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     return hit ? hit.material : '';
   }
 
+  // 题目/题组是否绑定了原图（含待同步的图）：有原图就不再重复展示表格转出的文字材料
+  function hasQImage(q) {
+    return !!(q && ((Array.isArray(q.page_keys) && q.page_keys.length) || q.page_key));
+  }
+
+  function groupHasImage(q) {
+    if (hasQImage(q)) return true;
+    return setMembersOf(q).some(hasQImage);
+  }
+
   function listItemHtml(q, inSet, pos) {
     const head = inSet
       ? `${q.question_no ? '第 ' + q.question_no + ' 题' : '第 ' + pos + ' 题'}${q.question_type ? ' · ' + q.question_type : ''}`
@@ -2569,6 +2579,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       });
       const first = members[0];
       const material = (members.find((q) => q.material) || {}).material || '';
+      const hasImg = members.some(hasQImage);
       const done = members.filter((q) => q.status === '已掌握').length;
       return `<section class="set-block">
         <div class="set-head">
@@ -2576,7 +2587,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
           <span class="chip gray">${members.length} 题</span>
         </div>
         <div class="set-sub">待二刷 ${members.length - done} · 已掌握 ${done}</div>
-        ${material ? `<div class="set-material">${esc(material)}</div>` : ''}
+        ${material && !hasImg ? `<div class="set-material">${esc(material)}</div>` : ''}
         <div class="set-list">${members.map((q, i) => listItemHtml(q, true, i + 1)).join('')}</div>
       </section>`;
     }).join('');
@@ -2755,6 +2766,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const pos = mates.findIndex((x) => x.id === q.id);
     const inSet = mates.length > 1;
     const material = setMaterialOf(q);
+    const hideMatWithImg = groupHasImage(q);
     const setBar = inSet ? `<div class="set-tabs"><span class="tiny muted">同组</span>${mates.map((x, i) => `<button class="set-tab${x.id === q.id ? ' on' : ''}" data-detail="${esc(x.id)}" title="${esc(x.question_type || '')}">${esc(x.question_no || i + 1)}</button>`).join('')}</div>` : '';
     const chips = [
       `<span class="chip ${q.status === '已掌握' ? 'green' : 'amber'}">${esc(q.status)}</span>`,
@@ -2779,7 +2791,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       ${setBar}
       <div class="card">
         <div class="qimg" id="detailImg"></div>
-        ${material ? `<div class="qtext material-text">${esc(material)}</div>` : ''}
+        ${material ? `<div class="qtext material-text"${hideMatWithImg ? ' data-hide-with-image="1" hidden' : ''}>${esc(material)}</div>` : ''}
         <div class="qtext">${esc(q.question_text)}</div>
         ${q.options && Object.keys(q.options).length ? `<div class="opts">${Object.entries(q.options).map(([k, v]) => `<div>${esc(k)}. ${esc(v)}</div>`).join('')}</div>` : ''}
       </div>
@@ -2835,6 +2847,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const pos = mates.findIndex((x) => x.id === q.id);
     const setLabel = mates.length > 1 ? ` · 题组 ${pos + 1}/${mates.length}` : '';
     const material = setMaterialOf(q);
+    const hideMatWithImg = groupHasImage(q);
     openSheet(`
       <div class="sheet-head">
         <div class="t">${esc(q.module)} · ${esc(q.question_type)}${setLabel}</div>
@@ -2842,7 +2855,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       </div>
       <div class="card">
         <div class="qimg" id="reviewImg"></div>
-        ${material ? `<div class="qtext material-text">${esc(material)}</div>` : ''}
+        ${material ? `<div class="qtext material-text"${hideMatWithImg ? ' data-hide-with-image="1" hidden' : ''}>${esc(material)}</div>` : ''}
         <div class="qtext">${esc(q.question_text)}</div>
         ${canPick ? `<div class="exam-opts">${keys.map((k) => `<button class="exam-opt" data-pick="${esc(k)}"><span class="letter">${esc(k)}</span><span class="txt">${esc(q.options[k])}</span></button>`).join('')}</div>` : ''}
       </div>
@@ -3293,7 +3306,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   async function loadQImage(q, sel) {
     const box = $(sel);
-    if (!box || !q) return;
+    if (!box || !q) return 0;
     const keys = (q.page_keys && q.page_keys.length) ? q.page_keys : [q.page_key || q.id];
     const html = [];
     for (const key of keys) {
@@ -3305,6 +3318,10 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       } catch (e) { /* 图片缺失不影响文字 */ }
     }
     if (html.length) box.innerHTML = html.join('');
+    const card = box.parentElement;
+    const mat = card && card.querySelector('.material-text[data-hide-with-image]');
+    if (mat) mat.hidden = html.length > 0;
+    return html.length;
   }
 
   function visionStatus(html) {
@@ -4335,7 +4352,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         const material = (list.find((q) => q.material) || {}).material || setMaterialOf(list[0]);
         body += `<section class="group">`;
         if (img) body += img;
-        if (material) body += `<div class="material">${esc(material)}</div>`;
+        if (material && !img) body += `<div class="material">${esc(material)}</div>`;
         list.forEach((q) => {
           n++;
           const no = q.question_no || n;
@@ -4645,18 +4662,19 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     let n = 0;
     const key = [];
     for (const [gk, list] of groups) {
+      let imgLoaded = false;
       if (withImages) {
         const first = list[0];
         const keys = (first.page_keys && first.page_keys.length) ? first.page_keys : (first.page_key ? [first.page_key] : []);
         for (const pk of keys) {
           try {
             const blob = await DB.getImage(pk);
-            if (blob) await drawImageBlock(await pdfImage(await blobToDataUrl(blob)));
+            if (blob) { await drawImageBlock(await pdfImage(await blobToDataUrl(blob))); imgLoaded = true; }
           } catch (e) { /* 没图就跳过 */ }
         }
       }
       const material = (list.find((q) => q.material) || {}).material || setMaterialOf(list[0]);
-      if (material) await drawMaterialBlock(material);
+      if (material && !imgLoaded) await drawMaterialBlock(material);
       for (const q of list) {
         n++;
         const no = q.question_no || n;
@@ -4923,6 +4941,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     });
 
     for (const list of groups.values()) {
+      let imgLoaded = false;
       if (withImages) {
         const first = list[0];
         const keys = (first.page_keys && first.page_keys.length) ? first.page_keys : (first.page_key ? [first.page_key] : []);
@@ -4939,10 +4958,11 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
           if (cy > DX_MAX_H) { cy = DX_MAX_H; cx = Math.round(cy * im.w / im.h); }
           media.push({ name: `word/media/image${imgId}.jpeg`, data: dataUrlBytes(im.dataUrl) });
           body.push(dxImg(`rIdImg${imgId}`, imgId, cx, cy));
+          imgLoaded = true;
         }
       }
       const material = (list.find((q) => q.material) || {}).material || setMaterialOf(list[0]);
-      if (material) body.push(dxP(material, { size: 21, shade: 'F4F4F4', after: 100, line: 320 }));
+      if (material && !imgLoaded) body.push(dxP(material, { size: 21, shade: 'F4F4F4', after: 100, line: 320 }));
       list.forEach((q) => {
         n++;
         const no = q.question_no || n;
