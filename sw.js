@@ -1,5 +1,5 @@
-/* 错题本 Service Worker · cuoti-2026-12-20-handle-style */
-const CACHE = 'cuoti-2026-12-20-handle-style';
+/* 错题本 Service Worker · cuoti-2026-12-20-ai-retry */
+const CACHE = 'cuoti-2026-12-20-ai-retry';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', (e) => {

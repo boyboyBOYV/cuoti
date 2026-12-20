@@ -4191,28 +4191,65 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     catch (err) { throw new Error('AI 返回的 JSON 解析失败，可能题目太多，试试分两张拍'); }
   }
 
-  async function callAI(raw, sysPrompt, maxTokens) {
+  async function callAI(raw, sysPrompt, maxTokens, opts) {
+    const o = opts || {};
     const cfg = loadApi();
     if (!cfg.key) throw new Error('先在「设置」里填 API Key');
     let model = cfg.model;
     if (/deepseek\.com/i.test(cfg.base) && /^(deepseek-chat|deepseek-reasoner)$/i.test(model || '')) model = 'deepseek-flash';
-    const body = {
-      model,
-      temperature: 0.3,
-      messages: [{ role: 'system', content: sysPrompt || SYS_PROMPT }, { role: 'user', content: buildPrompt(raw) }]
-    };
-    if (maxTokens) body.max_tokens = maxTokens;
-    const res = await fetch(cfg.base.replace(/\/$/, '') + '/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
-      body: JSON.stringify(body)
-    });
-    if (!res.ok) throw new Error(`接口 ${res.status}：${(await res.text()).slice(0, 200)}`);
-    const j = await res.json();
-    const text = (((j.choices || [])[0] || {}).message || {}).content || '';
-    const s = text.indexOf('{'), e = text.lastIndexOf('}');
-    if (s === -1 || e === -1) throw new Error('返回不是 JSON');
-    return JSON.parse(text.slice(s, e + 1));
+    const canThink = /deepseek/i.test(model || '') || /deepseek/i.test(cfg.base || '');
+    const url = cfg.base.replace(/\/$/, '') + '/chat/completions';
+    const messages = [{ role: 'system', content: sysPrompt || SYS_PROMPT }, { role: 'user', content: buildPrompt(raw) }];
+
+    async function request(jsonMode, thinking) {
+      const body = { model, temperature: 0.3, messages };
+      if (maxTokens) body.max_tokens = maxTokens;
+      if (jsonMode) body.response_format = { type: 'json_object' };
+      if (thinking && canThink) body.thinking = { type: thinking };
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) {
+        const err = new Error(`接口 ${res.status}：${(await res.text()).slice(0, 200)}`);
+        err.http = res.status;
+        throw err;
+      }
+      const j = await res.json();
+      const ch = (j.choices || [])[0] || {};
+      const msg = ch.message || {};
+      let text = '';
+      if (typeof msg.content === 'string') text = msg.content;
+      else if (Array.isArray(msg.content)) text = msg.content.map((p) => (typeof p === 'string' ? p : (p && p.text) || '')).join('');
+      const s = text.indexOf('{'), e = text.lastIndexOf('}');
+      if (s === -1 || e === -1 || e < s) {
+        const why = ch.finish_reason === 'length' ? 'AI 思考太长被截断了'
+          : ch.finish_reason === 'content_filter' ? 'AI 回复被安全过滤了'
+          : (!text && msg.reasoning_content) ? 'AI 这次只思考没给出答案'
+          : 'AI 这次没按 JSON 格式回答';
+        const err = new Error(why + '，请再点一次');
+        err.noJson = true;
+        throw err;
+      }
+      try { return JSON.parse(text.slice(s, e + 1)); }
+      catch (parseErr) {
+        const err = new Error('AI 返回的 JSON 没写完，请再点一次');
+        err.noJson = true;
+        throw err;
+      }
+    }
+
+    // 第一遍：带 JSON 模式；思考模式保持默认（AI 判这类小请求由调用方指定关闭思考）
+    try {
+      return await request(true, o.thinking);
+    } catch (e) {
+      // 接口硬错误（Key 无效、余额不足、限流、断网等）直接报，不重试
+      if (!e.noJson && e.http !== 400) throw e;
+      if (e.http === 400 && !/response_format|json_object/i.test(e.message)) throw e;
+      // 没拿到 JSON（思考把内容吃光 / 被截断 / 被过滤 / 接口不认 JSON 模式）→ 关掉思考模式再要一遍
+    }
+    return await request(false, 'disabled');
   }
 
   async function judgeChain() {
@@ -4222,7 +4259,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     btn.disabled = true;
     btn.textContent = '判定中';
     try {
-      const out = await callAI(raw, CHAIN_PROMPT, 500);
+      const out = await callAI(raw, CHAIN_PROMPT, 500, { thinking: 'disabled' });
       if (out.error_chain && CHAINS.includes(out.error_chain)) state.chain = out.error_chain;
       if (out.error_chain_note) $('#fChainNote').value = out.error_chain_note;
       if (out.error_reason && REASONS.includes(out.error_reason)) state.reason = out.error_reason;
