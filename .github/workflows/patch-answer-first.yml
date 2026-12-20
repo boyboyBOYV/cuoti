@@ -1,0 +1,34 @@
+name: patch-answer-first
+on:
+  push:
+    paths:
+      - '.github/workflows/patch-answer-first.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: 修正第20行并校验脚本
+        run: |
+          python3 -c "
+          import base64
+          p='.github/patch_answer_first.py'
+          s=open(p,encoding='utf-8').read().split('\n')
+          s[19]=base64.b64decode('ICAgICAgICAnNUwyZzVvNm81cnlVNVllNjU1cUU1N3VUNks2NjVaS001YTZENUxpTjVaQ003N3lNNUxtZjVMaU42SzY0NXBTNScs').decode()
+          open(p,'w',encoding='utf-8').write('\n'.join(s))
+          "
+          echo 'e975b4ba94e9734afce22d9c7ec13ca3b48c79cd52cdce9febed69d709ce5d59  .github/patch_answer_first.py' | sha256sum -c -
+      - name: 应用补丁
+        run: python3 .github/patch_answer_first.py
+      - name: 提交并推送
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm .github/patch_answer_first.py .github/workflows/patch-answer-first.yml
+          git add index.html sw.js
+          git commit -m 'feat: AI 讲解/AI 判以用户填的正确答案为准，回填不覆盖用户答案'
+          git push origin HEAD:main
