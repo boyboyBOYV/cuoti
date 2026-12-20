@@ -3761,8 +3761,15 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       });
     };
     img.onerror = () => {
+      const no = crop.count;
+      if (visionFiles.length) {
+        const n = visionTotal - visionFiles.length + 1;
+        toast(`第 ${no} 张读不出来，已跳过，继续第 ${n}/${visionTotal} 张`);
+        openCrop(visionFiles.shift(), n, visionTotal);
+        return;
+      }
       closeCrop();
-      toast('这张图读不出来：HEIC 等格式先在相册里另存为 PNG/JPG 再选');
+      toast(crop.total > 1 ? `第 ${no} 张读不出来：HEIC 等格式先在相册里另存为 PNG/JPG 再选` : '这张图读不出来：HEIC 等格式先在相册里另存为 PNG/JPG 再选');
     };
     if (img.decode) img.decode().then(boot).catch(boot);
     else img.onload = boot;
@@ -3886,6 +3893,42 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   /* ---------- 多图 → AI 拆题 ---------- */
+  // iOS 相册选多张时，input 一清空 File 引用可能失效：选完立刻把字节读进内存副本，再去清 input
+  let visionPicking = false;
+  async function snapshotPickedFiles(files) {
+    const list = Array.from(files || []).filter((f) => !f.type || /^image\//.test(f.type));
+    const out = [];
+    for (const f of list) {
+      try {
+        if (f.arrayBuffer) {
+          const buf = await f.arrayBuffer();
+          out.push(new File([buf], f.name || ('img-' + (out.length + 1) + '.jpg'), { type: f.type || 'image/jpeg' }));
+        } else {
+          out.push(f);
+        }
+      } catch (e) {
+        out.push(f);
+      }
+    }
+    return out;
+  }
+
+  async function handlePickedFiles(input, kind) {
+    if (visionPicking) return;
+    const files = Array.from(input.files || []);
+    if (!files.length) return;
+    visionPicking = true;
+    try {
+      const copied = await snapshotPickedFiles(files);
+      input.value = '';
+      if (!copied.length) { toast('没有选到图片'); return; }
+      if (kind === 'attach') await attachImageOnly(copied);
+      else startVision(copied);
+    } finally {
+      visionPicking = false;
+    }
+  }
+
   function startVision(files) {
     const picked = Array.from(files || []).filter((f) => !f.type || /^image\//.test(f.type));
     if (!picked.length) return;
@@ -5819,8 +5862,8 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       e.preventDefault();
       retryVision();
     });
-    $('#fileCam').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) startVision([f]); e.target.value = ''; });
-    $('#fileAlbum').addEventListener('change', (e) => { const picked = Array.from(e.target.files || []); if (picked.length) startVision(picked); e.target.value = ''; });
+    $('#fileCam').addEventListener('change', (e) => { handlePickedFiles(e.target, 'vision'); });
+    $('#fileAlbum').addEventListener('change', (e) => { handlePickedFiles(e.target, 'vision'); });
     const askAttachOnly = () => {
       if (editingId) { toast('正在编辑已有题目，先点「取消」退出编辑再配图导入 JSON'); return; }
       if (visionBusy || attachImageBusy) { toast('正在处理图片或识题，稍等一下'); return; }
@@ -5839,7 +5882,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       visionStatus('已移除配图，可以重新配原图或直接粘贴文字。');
       toast('已移除配图');
     });
-    $('#fileAttach').addEventListener('change', (e) => { const picked = Array.from(e.target.files || []); e.target.value = ''; if (picked.length) attachImageOnly(picked); });
+    $('#fileAttach').addEventListener('change', (e) => { handlePickedFiles(e.target, 'attach'); });
     $('#vbPrev').addEventListener('click', () => visionMove(-1));
     $('#vbNext').addEventListener('click', () => visionMove(1));
     $('#vbAll').addEventListener('click', saveAllVision);

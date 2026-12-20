@@ -1,5 +1,5 @@
-/* 错题本 Service Worker · cuoti-2026-12-20-answer-top */
-const CACHE = 'cuoti-2026-12-20-answer-top';
+/* 错题本 Service Worker · cuoti-2026-12-20-multi-files */
+const CACHE = 'cuoti-2026-12-20-multi-files';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', (e) => {
