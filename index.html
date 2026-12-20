@@ -3284,6 +3284,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   let visionLastBlobs = [];
   let attachImageBusy = false;
   let shotAwaiting = false; // 连拍：相机已唤起，等这张新拍的照片接在已拍好的后面
+  let shotCollectPromise = null; // 连拍：当前这张框选画面的收集进度
 
   const newPageKey = () => 'pg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
   const newSetId = () => 'set-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
@@ -3518,6 +3519,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     visionBusy = false;
     visionLastBlobs = [];
     shotAwaiting = false;
+    shotCollectPromise = null;
     showShotBar(false);
     const bar = $('#visionBar');
     if (bar) bar.hidden = true;
@@ -3769,6 +3771,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     crop.file = file;
     crop.active = true;
     crop.ready = false;
+    crop.collected = false;
     crop.shotMode = !!shotMode;
     crop.count = count || 1;
     crop.total = total || 1;
@@ -3780,6 +3783,10 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const img = $('#cropImg');
     crop.img = img;
     img.src = crop.url;
+    const okBtn = $('#cropOk');
+    if (okBtn) okBtn.textContent = '识别这块';
+    const allBtn = $('#cropAll');
+    if (allBtn) allBtn.style.display = '';
     const tag = crop.total > 1 ? `第 ${crop.count}/${crop.total} 张 · ` : (crop.shotMode ? `第 ${crop.count} 张 · ` : '');
     $('#cropTip').textContent = tag + (crop.shotMode
       ? '拖四角改范围；拍好了点「识别这块」，还要接着拍就点下面「＋ 再拍一张」'
@@ -3855,6 +3862,14 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   async function cropAndRecognize(all) {
     if (!crop.active || !crop.ready || visionBusy) return;
+    if (crop.collected) {
+      // 这张已经收进连拍队列了，直接开始识别全部已拍页面
+      shotAwaiting = false;
+      showShotBar(false);
+      closeCrop();
+      await finishVisionCrops();
+      return;
+    }
     const ok = await collectCropBlob(all);
     if (!ok) return;
     closeCrop();
@@ -3868,17 +3883,36 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     await finishVisionCrops();
   }
 
-  // 连拍：把当前这张框好的画面收下，接着唤起相机拍下一页
-  async function shootAnotherPage() {
+  // 连拍：收下当前这张，同时立刻再开相机；框选浮层一直留着，不闪回题目页，直到点「开始识别」
+  function shootAnotherPage() {
     if (!crop.active || !crop.ready || visionBusy) return;
+    if (crop.collected || shotCollectPromise) {
+      if (visionBlobs.length >= 8) { toast('最多连拍 8 张，先开始识别吧'); return; }
+      shotAwaiting = true;
+      $('#fileCam').click();
+      return;
+    }
     if (visionBlobs.length >= 8) { toast('最多连拍 8 张，先开始识别吧'); return; }
-    const ok = await collectCropBlob(false);
-    if (!ok) return;
-    closeCrop();
+    // 必须在点击手势里同步唤起相机：放在 await 之后 iOS 会拦截 file input 的 click
     shotAwaiting = true;
-    showShotBar(true);
-    visionStatus(`已拍好 ${visionBlobs.length} 张。接着拍下一页，拍完会自动接在后面一起识别。`);
     $('#fileCam').click();
+    shotCollectPromise = collectCropBlob(false).then((ok) => {
+      if (!ok) return;
+      crop.collected = true;
+      const n = visionBlobs.length;
+      const tip = $('#cropTip');
+      if (tip) tip.textContent = `已收好 ${n} 张。接着拍下一页会自动接在后面；不拍了就点「开始识别」。`;
+      const okBtn = $('#cropOk');
+      if (okBtn) okBtn.textContent = `开始识别（${n} 张）`;
+      const allBtn = $('#cropAll');
+      if (allBtn) allBtn.style.display = 'none';
+      const moreBtn = $('#cropShotMore');
+      if (moreBtn) {
+        moreBtn.disabled = n >= 8;
+        moreBtn.textContent = n >= 8 ? '最多连拍 8 张，点「开始识别」' : `＋ 继续拍下一张（已拍好 ${n} 张）`;
+      }
+      visionStatus(`已拍好 ${n} 张。接着拍下一页会自动接在后面，全部拍完点「开始识别」。`);
+    }).catch(() => {});
   }
 
   function shootNextFromBar() {
@@ -3989,6 +4023,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       const wasMulti = crop.total > 1 || !!crop.shotMode;
       closeCrop();
       shotAwaiting = false;
+      shotCollectPromise = null;
+      crop.collected = false;
       if (hadBlobs && !visionBusy) {
         showShotBar(true);
         visionStatus(`已有 ${visionBlobs.length} 张图，可以接着拍下一页，或点「开始识别」。`);
@@ -4031,8 +4067,9 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       if (!copied.length) { toast('没有选到图片'); return; }
       if (kind === 'attach') { await attachImageOnly(copied); return; }
       if (shotAwaiting) {
-        // 连拍：新拍的这张接在已拍好的后面，继续框选
+        // 连拍：先等上一张框选画面收好，再把新拍的这张接在后面继续框选
         shotAwaiting = false;
+        if (shotCollectPromise) { try { await shotCollectPromise; } catch (e) {} shotCollectPromise = null; }
         showShotBar(false);
         visionTotal = visionBlobs.length + 1;
         openCrop(copied[0], visionBlobs.length + 1, 0, true);
@@ -4062,6 +4099,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   async function finishVisionCrops() {
     visionBusy = true;
     shotAwaiting = false;
+    shotCollectPromise = null;
     showShotBar(false);
     showVisionRetry(false);
     visionLastBlobs = visionBlobs.slice();
