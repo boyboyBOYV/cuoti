@@ -650,6 +650,13 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 .vision-retry[hidden] { display: none; }
 .vision-retry .vr-t { flex: 1; min-width: 0; font-size: 12px; line-height: 1.45; color: #8a5a00; }
 .vision-retry .btn { flex: none; min-height: 34px; padding: 0 12px; border-radius: 9px; }
+.shot-bar {
+  margin-top: 8px; padding: 10px 12px;
+  background: rgba(10, 132, 255, .08); border: 1px solid rgba(10, 132, 255, .28);
+  border-radius: 12px;
+}
+.shot-bar[hidden] { display: none; }
+.shot-bar .sb-t { font-size: 12.5px; line-height: 1.45; color: var(--text); }
 .vb-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .vb-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .vb-actions .btn { flex: 1 1 auto; min-width: 72px; }
@@ -773,10 +780,18 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
           <button class="btn ghost" id="btnPasteMode">粘贴文本</button>
         </div>
         <button class="btn ghost" id="btnAttachOnly" type="button" style="margin-top:8px;width:100%">配原图（不调用 API，留给 JSON 导入）</button>
-        <div class="tiny muted" id="ocrStatus" style="margin-top:8px">拍照或选图后先框选；DeepSeek 直接读图拆题、填表，一页五题也能一次拆开。选了多张会逐张框选。</div>
+        <div class="tiny muted" id="ocrStatus" style="margin-top:8px">拍照或选图后先框选；拍完第一张点「＋ 再拍一张」可接着拍下一页，会按顺序拼在一起交给 DeepSeek 拆题。相册一次选多张也会逐张框选。</div>
         <div class="vision-retry" id="visionRetry" hidden>
           <span class="vr-t" id="visionRetryText">图片已保留，不用重新拍</span>
           <button class="btn primary sm" id="btnRetryVision" type="button">重试识题</button>
+        </div>
+        <div class="shot-bar" id="shotBar" hidden>
+          <div class="sb-t" id="shotBarText">已拍好的页面会按顺序接在一起。</div>
+          <div class="btn-row three" style="margin-top:8px">
+            <button class="btn ghost sm" id="btnShotAgain" type="button">＋ 再拍一张</button>
+            <button class="btn primary sm" id="btnShotGo" type="button">开始识别</button>
+            <button class="btn ghost sm" id="btnShotDrop" type="button">放弃</button>
+          </div>
         </div>
         <div class="thumb-wrap" id="ocrThumb">
           <img class="thumb" id="ocrImg" alt="">
@@ -1008,6 +1023,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
   <div class="crop-actions">
     <button class="btn ghost" id="cropAll">整张图</button>
     <button class="btn primary" id="cropOk">识别这块</button>
+    <button class="btn ghost" id="cropShotMore" type="button" style="grid-column:1/-1">＋ 再拍一张，接着拼在后面</button>
   </div>
 </div>
 
@@ -3267,6 +3283,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   let visionBusy = false;
   let visionLastBlobs = [];
   let attachImageBusy = false;
+  let shotAwaiting = false; // 连拍：相机已唤起，等这张新拍的照片接在已拍好的后面
 
   const newPageKey = () => 'pg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
   const newSetId = () => 'set-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
@@ -3500,9 +3517,23 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     visionTotal = 0;
     visionBusy = false;
     visionLastBlobs = [];
+    shotAwaiting = false;
+    showShotBar(false);
     const bar = $('#visionBar');
     if (bar) bar.hidden = true;
     showVisionRetry(false);
+  }
+
+  function showShotBar(show) {
+    const bar = $('#shotBar');
+    if (!bar) return;
+    bar.hidden = !show;
+    if (!show) return;
+    const n = visionBlobs.length;
+    const t = $('#shotBarText');
+    if (t) t.textContent = `已拍好 ${n} 张，还没识别。可以接着拍下一页（会按顺序拼在一起），也可以现在开始识别。`;
+    const again = $('#btnShotAgain');
+    if (again) again.disabled = n >= 8;
   }
 
   function showVisionRetry(show, text) {
@@ -3734,10 +3765,11 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     }
   }
 
-  function openCrop(file, count, total) {
+  function openCrop(file, count, total, shotMode) {
     crop.file = file;
     crop.active = true;
     crop.ready = false;
+    crop.shotMode = !!shotMode;
     crop.count = count || 1;
     crop.total = total || 1;
     if (crop.url) URL.revokeObjectURL(crop.url);
@@ -3748,8 +3780,17 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const img = $('#cropImg');
     crop.img = img;
     img.src = crop.url;
-    const tag = crop.total > 1 ? `第 ${crop.count}/${crop.total} 张 · ` : '';
-    $('#cropTip').textContent = tag + '拖四角改范围，拖框内移动；这张框好后会继续下一张';
+    const tag = crop.total > 1 ? `第 ${crop.count}/${crop.total} 张 · ` : (crop.shotMode ? `第 ${crop.count} 张 · ` : '');
+    $('#cropTip').textContent = tag + (crop.shotMode
+      ? '拖四角改范围；拍好了点「识别这块」，还要接着拍就点下面「＋ 再拍一张」'
+      : '拖四角改范围，拖框内移动；这张框好后会继续下一张');
+    const moreBtn = $('#cropShotMore');
+    if (moreBtn) {
+      const canMore = crop.total <= 1 && !visionFiles.length;
+      moreBtn.style.display = canMore ? '' : 'none';
+      moreBtn.disabled = visionBlobs.length >= 8;
+      moreBtn.textContent = visionBlobs.length >= 8 ? '最多连拍 8 张' : `＋ 再拍一张，接着拼在后面（这是第 ${crop.count} 张）`;
+    }
     const boot = () => {
       requestAnimationFrame(() => {
         if (!crop.active) return;
@@ -3769,7 +3810,13 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
         return;
       }
       closeCrop();
-      toast(crop.total > 1 ? `第 ${no} 张读不出来：HEIC 等格式先在相册里另存为 PNG/JPG 再选` : '这张图读不出来：HEIC 等格式先在相册里另存为 PNG/JPG 再选');
+      const joined = crop.total > 1 || crop.shotMode;
+      if (visionBlobs.length) {
+        shotAwaiting = false;
+        showShotBar(true);
+        visionStatus(`新拍的这张读不出来，已拍好的 ${visionBlobs.length} 张还在，可以再拍一次或点「开始识别」。`);
+      }
+      toast(joined ? `第 ${no} 张读不出来：HEIC 等格式先在相册里另存为 PNG/JPG 再选` : '这张图读不出来：HEIC 等格式先在相册里另存为 PNG/JPG 再选');
     };
     if (img.decode) img.decode().then(boot).catch(boot);
     else img.onload = boot;
@@ -3784,8 +3831,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     $('#cropTip').textContent = '拖动四角改范围，拖框内移动；框外的状态栏和导航不会进识别';
   }
 
-  async function cropAndRecognize(all) {
-    if (!crop.active || !crop.ready || visionBusy) return;
+  async function collectCropBlob(all) {
+    if (!crop.active || !crop.ready || visionBusy) return false;
     const img = crop.img;
     const b = all ? { x: 0, y: 0, w: crop.frameW, h: crop.frameH } : crop.box;
     const kx = (img.naturalWidth || 1) / (crop.frameW || 1);
@@ -3799,17 +3846,64 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     try {
       const blob = await cropToBlob(img, rect, 1800, 0.84);
       visionBlobs.push(blob);
+      return true;
     } catch (e) {
       toast('裁剪失败：' + String(e.message || e).slice(0, 80));
-      return;
+      return false;
     }
+  }
+
+  async function cropAndRecognize(all) {
+    if (!crop.active || !crop.ready || visionBusy) return;
+    const ok = await collectCropBlob(all);
+    if (!ok) return;
     closeCrop();
     if (visionFiles.length) {
       const n = visionTotal - visionFiles.length + 1;
       openCrop(visionFiles.shift(), n, visionTotal);
       return;
     }
+    shotAwaiting = false;
+    showShotBar(false);
     await finishVisionCrops();
+  }
+
+  // 连拍：把当前这张框好的画面收下，接着唤起相机拍下一页
+  async function shootAnotherPage() {
+    if (!crop.active || !crop.ready || visionBusy) return;
+    if (visionBlobs.length >= 8) { toast('最多连拍 8 张，先开始识别吧'); return; }
+    const ok = await collectCropBlob(false);
+    if (!ok) return;
+    closeCrop();
+    shotAwaiting = true;
+    showShotBar(true);
+    visionStatus(`已拍好 ${visionBlobs.length} 张。接着拍下一页，拍完会自动接在后面一起识别。`);
+    $('#fileCam').click();
+  }
+
+  function shootNextFromBar() {
+    if (visionBusy || attachImageBusy || visionPicking) return;
+    if (visionBlobs.length >= 8) { toast('最多连拍 8 张，先开始识别吧'); return; }
+    shotAwaiting = true;
+    $('#fileCam').click();
+  }
+
+  async function startPausedShots() {
+    if (visionBusy || attachImageBusy || visionPicking) return;
+    if (!visionBlobs.length) { toast('还没有拍照片'); return; }
+    shotAwaiting = false;
+    showShotBar(false);
+    visionStatus(`<span class="spinner"></span> 共 ${visionBlobs.length} 张，正在拼接并读题…`);
+    await finishVisionCrops();
+  }
+
+  function dropPausedShots() {
+    if (visionBusy) return;
+    shotAwaiting = false;
+    visionBlobs = [];
+    showShotBar(false);
+    visionStatus('已放弃这次连拍，可以重新拍照或从相册选图。');
+    toast('已放弃连拍');
   }
 
   function wireCrop() {
@@ -3889,7 +3983,20 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
     $('#cropOk').addEventListener('click', () => cropAndRecognize(false));
     $('#cropAll').addEventListener('click', () => cropAndRecognize(true));
-    $('#cropCancel').addEventListener('click', closeCrop);
+    $('#cropShotMore').addEventListener('click', () => { shootAnotherPage(); });
+    const cancelCrop = () => {
+      const hadBlobs = visionBlobs.length > 0;
+      const wasMulti = crop.total > 1 || !!crop.shotMode;
+      closeCrop();
+      shotAwaiting = false;
+      if (hadBlobs && !visionBusy) {
+        showShotBar(true);
+        visionStatus(`已有 ${visionBlobs.length} 张图，可以接着拍下一页，或点「开始识别」。`);
+      } else if (wasMulti) {
+        visionStatus('已取消这次选图，可以重新拍照或从相册选图。');
+      }
+    };
+    $('#cropCancel').addEventListener('click', cancelCrop);
   }
 
   /* ---------- 多图 → AI 拆题 ---------- */
@@ -3922,8 +4029,16 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       const copied = await snapshotPickedFiles(files);
       input.value = '';
       if (!copied.length) { toast('没有选到图片'); return; }
-      if (kind === 'attach') await attachImageOnly(copied);
-      else startVision(copied);
+      if (kind === 'attach') { await attachImageOnly(copied); return; }
+      if (shotAwaiting) {
+        // 连拍：新拍的这张接在已拍好的后面，继续框选
+        shotAwaiting = false;
+        showShotBar(false);
+        visionTotal = visionBlobs.length + 1;
+        openCrop(copied[0], visionBlobs.length + 1, 0, true);
+        return;
+      }
+      startVision(copied);
     } finally {
       visionPicking = false;
     }
@@ -3946,6 +4061,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   async function finishVisionCrops() {
     visionBusy = true;
+    shotAwaiting = false;
+    showShotBar(false);
     showVisionRetry(false);
     visionLastBlobs = visionBlobs.slice();
     try {
@@ -5847,8 +5964,11 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     $('#noteAdd').addEventListener('click', addNote);
     $('#noteInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') addNote(); });
 
-    $('#btnCam').addEventListener('click', () => $('#fileCam').click());
-    $('#btnAlbum').addEventListener('click', () => $('#fileAlbum').click());
+    $('#btnCam').addEventListener('click', () => { shotAwaiting = false; $('#fileCam').click(); });
+    $('#btnAlbum').addEventListener('click', () => { shotAwaiting = false; $('#fileAlbum').click(); });
+    $('#btnShotAgain').addEventListener('click', shootNextFromBar);
+    $('#btnShotGo').addEventListener('click', () => { startPausedShots(); });
+    $('#btnShotDrop').addEventListener('click', dropPausedShots);
     $('#btnPasteMode').addEventListener('click', () => { $('#fText').focus(); toast('粘贴题干后记得填模块和答案'); });
     $('#btnOcrClear').addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();
