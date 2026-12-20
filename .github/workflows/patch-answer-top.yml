@@ -1,0 +1,43 @@
+name: patch-answer-top
+on:
+  push:
+    paths:
+      - '.github/workflows/patch-answer-top.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 应用补丁
+        run: |
+          python3 - <<'PY'
+          html = open('index.html', encoding='utf-8').read()
+          old_field = '        <div class="field"><label>正确答案</label><div class="seg" id="fCorrect"></div></div>\n'
+          assert html.count(old_field) == 1
+          html = html.replace(old_field, '', 1)
+          anchor = '      <div class="card">\n        <div class="field">\n          <label>模块</label>'
+          assert html.count(anchor) == 1
+          new_field = '        <div class="field"><label>正确答案</label><div class="seg" id="fCorrect"></div></div>\n'
+          html = html.replace(anchor, '      <div class="card">\n' + new_field + '        <div class="field">\n          <label>模块</label>', 1)
+          open('index.html', 'w', encoding='utf-8').write(html)
+          sw = open('sw.js', encoding='utf-8').read()
+          assert sw.count('cuoti-2026-12-20-answer-first') == 2
+          sw = sw.replace('cuoti-2026-12-20-answer-first', 'cuoti-2026-12-20-answer-top')
+          open('sw.js', 'w', encoding='utf-8').write(sw)
+          i = html.index('id="fCorrect"')
+          j = html.index('id="addModule"')
+          assert i < j
+          assert html.index('<label>我的答案</label>') > j
+          print('patched ok')
+          PY
+      - name: 提交并推送
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          rm -f .github/workflows/patch-answer-top.yml
+          git add index.html sw.js
+          git diff --cached --stat
+          git commit -m 'feat: 正确答案字段移到录入表单最前面'
+          git push origin HEAD:main
