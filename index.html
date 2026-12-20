@@ -4089,6 +4089,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
 错误环节的判据：定位＝没找准文段或数据在哪；关系＝找准了但没理清逻辑/数量关系（把比重当比重差、把同比当环比）；词义＝题干或选项里的词理解偏了（概念、主体、范围）；计算＝思路对但算式/估算/单位出错；策略＝会做但选了错的做题方式（硬算、该放弃没放弃）。
 
+答案以用户给的【正确答案（以此为准，不要改答案）】为准：用户消息里只要有这一项，correct_answer 字段就必须原样返回它，不得自行改成别的选项；讲解要按这个答案展开，讲清为什么选它、其他选项错在哪。如果你推演出的结论和它不同，也不许改答案，只在第 4 段「我的答案处理」里加一句「按给定答案 X 讲解；按题干推演我算到的是 Y」。
+
 只输出一个 JSON 对象，不要解释、不要代码块围栏。字段：
 {"module":"言语理解|数量关系|判断推理|资料分析|常识判断","question_type":"题型","material":"共用材料，没有就空字符串","question_text":"题干原文，逐字照抄","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":"A-D或null","correct_answer":"A-D","explanation":"七段式全文，第7段留空","method":"方法名","speed_note":"三选一或空","error_reason":"四选一","error_chain":"五选一","error_chain_note":"断在哪一步，一句话，20字内","fix":"下次同类题的固定动作"}。
 
@@ -4098,6 +4100,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     const lines = ['请讲解下面这道题，并按约定只返回 JSON。', '', '【题干】' + (raw.question_text || '（未填，见选项）')];
     if (raw.material) lines.push('【共用材料】' + raw.material);
     if (raw.options) { lines.push('【选项】'); ABCD.forEach((k) => { if (raw.options[k]) lines.push(`${k}. ${raw.options[k]}`); }); }
+    if (raw.correct_answer) lines.push(`【正确答案（以此为准，不要改答案）】${raw.correct_answer}`);
     if (raw.user_answer) lines.push(`【我的答案】${raw.user_answer}`);
     if (raw.module) lines.push(`【模块（可校正）】${raw.module}`);
     if (raw.question_type) lines.push(`【题型（可校正）】${raw.question_type}`);
@@ -4281,8 +4284,13 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 讲解中';
     try {
       const out = await callAI(raw);
-      fillForm(Object.assign({}, raw, out));
-      toast('已填入，校对后保存');
+      const merged = Object.assign({}, raw, out);
+      // 用户自己填的正确答案 / 我的答案最权威：AI 只能照着分析，不许覆盖
+      if (raw.correct_answer) merged.correct_answer = raw.correct_answer;
+      if (raw.user_answer) merged.user_answer = raw.user_answer;
+      fillForm(merged);
+      const clash = raw.correct_answer && out.correct_answer && String(out.correct_answer).toUpperCase() !== String(raw.correct_answer).toUpperCase();
+      toast(clash ? `已填入；正确答案保持你填的 ${raw.correct_answer}（AI 判的 ${out.correct_answer} 已忽略）` : '已填入，校对后保存');
     } catch (e) {
       toast('失败：' + (e.message || e).slice(0, 80));
     } finally {
