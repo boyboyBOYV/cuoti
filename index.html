@@ -351,33 +351,182 @@ a { color: var(--blue); text-decoration: none; }
 .exam-opt + .exam-opt { margin-top: 0; }
 
 /* iOS 二刷手写层（仅在 iOS/iPadOS 的答题弹层里启用） */
-.ink-toggle {
-  border: 0; background: var(--fill); color: var(--text);
-  border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600;
-  white-space: nowrap; line-height: 1.2;
+.sheet-wrap.ink-light {
+  color: #111114;
+  --bg: #FFFFFF; --card: #FFFFFF; --text: #111114; --sub: #3C3C43; --muted: #8E8E93;
+  --line: rgba(60, 60, 67, .18); --line-strong: rgba(60, 60, 67, .3);
+  --blue: #007AFF; --blue-weak: rgba(0, 122, 255, .12);
+  --red: #FF3B30; --red-weak: rgba(255, 59, 48, .11);
+  --green: #34C759; --green-weak: rgba(52, 199, 89, .13);
+  --amber: #FF9500; --amber-weak: rgba(255, 149, 0, .13);
+  --fill: rgba(118, 118, 128, .10); --fill-strong: rgba(118, 118, 128, .18);
+  --seg: rgba(118, 118, 128, .10);
 }
-.ink-toggle.on { background: var(--blue); color: #fff; }
+.ink-toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  border: 0; background: var(--blue-weak); color: var(--blue);
+  border-radius: 999px; padding: 0 12px; height: 32px;
+  font-size: 13px; font-weight: 600; white-space: nowrap; line-height: 1;
+  transition: background .16s ease, color .16s ease, transform .12s ease, box-shadow .16s ease;
+}
+.ink-toggle svg { width: 15px; height: 15px; flex: none; }
+.ink-toggle:active { transform: scale(.96); }
+.ink-toggle.on {
+  background: var(--blue); color: #fff; padding: 0 15px; height: 34px;
+  box-shadow: 0 4px 12px rgba(0, 122, 255, .28);
+}
 .ink-canvas {
   position: absolute; left: 0; top: 0; z-index: 4;
   touch-action: none; pointer-events: none; -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
 }
 .ink-canvas.on { pointer-events: auto; cursor: crosshair; }
-.ink-bar {
-  position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom));
-  transform: translateX(-50%); z-index: 40;
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 10px; border-radius: 999px;
-  background: rgba(28, 28, 30, .92); box-shadow: 0 8px 24px rgba(0, 0, 0, .24);
+.ink-canvas.on.pass { pointer-events: none; cursor: default; }
+
+/* 全屏演算模式：纸面宽度与答题弹层保持一致，笔迹按题卡坐标锚定 */
+.sheet-wrap.ink-full .scrim { background: #E9EEF6; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+.sheet-wrap.ink-full .sheet {
+  top: 0; bottom: auto; height: 100vh; height: 100dvh; max-height: none;
+  width: 100vw; max-width: 100vw;
+  border-radius: 0;
+  padding: 0 16px calc(148px + env(safe-area-inset-bottom));
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  background-color: #fff;
+  background-image: radial-gradient(circle, rgba(122, 142, 174, .30) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  box-shadow: 0 0 0 1px rgba(30, 48, 80, .06), 0 18px 50px rgba(30, 48, 80, .10);
+}
+.sheet-wrap.ink-full .grabber { display: none; }
+.sheet-wrap.ink-full .sheet-head {
+  position: sticky; top: 0; z-index: 9;
+  margin: 0 -16px 14px; padding: calc(11px + env(safe-area-inset-top)) 16px 11px;
+  background: rgba(255, 255, 255, .86);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: .5px solid rgba(60, 60, 67, .12);
+}
+.sheet-wrap.ink-full .sheet-head .t {
+  font-size: 17px; font-weight: 700; letter-spacing: -.01em;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px;
+}
+.sheet-wrap.ink-full .sheet-head .x { display: none; }
+.sheet-wrap.ink-full #sheetBody .card {
+  max-width: var(--ink-col-w, 728px); margin-left: auto; margin-right: auto;
+  background: transparent; border-color: transparent;
+}
+
+/* 悬浮手写工具栏 */
+.ink-dock {
+  position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom));
+  transform: translateX(-50%); z-index: 60; max-width: calc(100vw - 12px);
+  animation: inkDockIn .24s cubic-bezier(.2, .8, .2, 1);
+}
+.ink-dock[hidden] { display: none; }
+@keyframes inkDockIn { from { opacity: 0; transform: translate(-50%, 14px) scale(.98); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+.ink-dock-inner {
+  display: flex; align-items: center; gap: 2px;
+  padding: 6px 8px; border-radius: 25px;
+  background: rgba(255, 255, 255, .92);
+  border: .5px solid rgba(60, 60, 67, .12);
+  box-shadow: 0 12px 34px rgba(24, 44, 84, .16), 0 2px 6px rgba(24, 44, 84, .06);
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+}
+.ink-grp { display: flex; align-items: center; gap: 2px; flex: none; }
+.ink-dock button {
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; background: transparent; color: #44536B; padding: 0;
+  border-radius: 13px; -webkit-tap-highlight-color: transparent;
+  transition: background .14s ease, color .14s ease, transform .1s ease, opacity .14s ease;
+}
+.ink-dock button:active:not(:disabled) { transform: scale(.9); }
+.ink-dock button:disabled { opacity: .26; }
+.ink-tool-btn { width: 44px; height: 44px; }
+.ink-tool-btn svg { width: 22px; height: 22px; }
+.ink-tool-btn.active { background: #E8F2FF; color: #1F5BD8; }
+.ink-sep { width: .5px; height: 24px; background: rgba(60, 60, 67, .16); margin: 0 5px; flex: none; }
+.ink-colors { gap: 3px; padding: 0 2px; }
+.ink-dock .ink-swatch { width: 32px; height: 32px; border-radius: 50%; position: relative; }
+.ink-swatch i {
+  width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .12);
+  transition: transform .14s ease;
+}
+.ink-swatch svg { width: 13px; height: 13px; color: #fff; opacity: 0; transform: scale(.4); transition: opacity .14s ease, transform .14s ease; }
+.ink-swatch.active { box-shadow: 0 0 0 2px var(--sw); background: transparent; }
+.ink-swatch.active svg { opacity: 1; transform: scale(1); }
+.ink-sizes { gap: 1px; padding: 0 1px; }
+.ink-size-btn { width: 38px; height: 44px; }
+.ink-size-btn .line { display: block; width: 19px; border-radius: 99px; background: currentColor; }
+.ink-size-btn[data-size="0"] .line { height: 1.8px; }
+.ink-size-btn[data-size="1"] .line { height: 3.2px; }
+.ink-size-btn[data-size="2"] .line { height: 4.8px; }
+.ink-size-btn .dot { display: none; border-radius: 50%; border: 1.5px solid currentColor; background: rgba(31, 91, 216, .14); }
+.ink-sizes.is-eraser .line { display: none; }
+.ink-sizes.is-eraser .dot { display: block; }
+.ink-sizes.is-eraser .ink-size-btn[data-size="0"] .dot { width: 9px; height: 9px; }
+.ink-sizes.is-eraser .ink-size-btn[data-size="1"] .dot { width: 15px; height: 15px; }
+.ink-sizes.is-eraser .ink-size-btn[data-size="2"] .dot { width: 23px; height: 23px; }
+.ink-sizes.is-disabled { opacity: .28; pointer-events: none; }
+.ink-size-btn.active { background: #E8F2FF; color: #1F5BD8; }
+.ink-act-btn { width: 42px; height: 44px; }
+.ink-act-btn svg { width: 21px; height: 21px; }
+.ink-act-btn.danger { color: #BE4A52; }
+
+.ink-hint {
+  position: fixed; left: 50%; bottom: calc(82px + env(safe-area-inset-bottom));
+  transform: translate(-50%, 4px); z-index: 55;
+  padding: 6px 13px; border-radius: 999px;
+  background: rgba(28, 28, 30, .78); color: #fff;
+  font-size: 12.5px; line-height: 1.3; white-space: nowrap;
+  pointer-events: none; opacity: 0; transition: opacity .18s ease, transform .18s ease;
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
 }
-.ink-bar[hidden] { display: none; }
-.ink-bar button {
-  border: 0; background: rgba(255, 255, 255, .16); color: #fff;
-  font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: 999px;
-  white-space: nowrap; line-height: 1.2;
+.ink-hint.show { opacity: 1; transform: translate(-50%, 0); }
+.ink-hint[hidden] { display: none; }
+
+.ink-selbar {
+  position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom));
+  transform: translateX(-50%); z-index: 56;
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px 6px 14px; border-radius: 999px; white-space: nowrap;
+  background: rgba(255, 255, 255, .95); border: .5px solid rgba(60, 60, 67, .14);
+  box-shadow: 0 10px 28px rgba(24, 44, 84, .18);
+  -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
 }
-.ink-bar button.primary { background: #fff; color: #111; }
-.ink-bar .ink-tag { color: rgba(255, 255, 255, .72); font-size: 12px; padding: 0 4px 0 6px; white-space: nowrap; }
+.ink-selbar[hidden] { display: none; }
+.ink-selbar .n { font-size: 13px; font-weight: 600; color: #26344D; margin-right: 2px; }
+.ink-selbar button { border: 0; border-radius: 999px; padding: 0 13px; height: 34px; font-size: 13.5px; font-weight: 600; }
+.ink-selbar .cancel { background: var(--fill); color: #3C3C43; }
+.ink-selbar .del { background: #FF3B30; color: #fff; box-shadow: 0 3px 10px rgba(255, 59, 48, .25); }
+.ink-selbar button:active { transform: scale(.95); }
+
+body.ink-full-on .toast { bottom: calc(154px + env(safe-area-inset-bottom)); }
+
+@media (max-width: 620px) {
+  .ink-dock { bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .ink-dock-inner {
+    display: grid; grid-template-columns: 1fr auto; column-gap: 6px; row-gap: 1px;
+    grid-template-areas: "tools actions" "colors sizes";
+    width: max-content; padding: 5px 10px 6px; border-radius: 24px;
+  }
+  .ink-tools { grid-area: tools; justify-self: start; }
+  .ink-actions { grid-area: actions; justify-self: end; }
+  .ink-colors { grid-area: colors; justify-self: start; padding-left: 2px; height: 40px; }
+  .ink-sizes { grid-area: sizes; justify-self: end; padding-left: 10px; border-left: .5px solid rgba(60, 60, 67, .14); }
+  .ink-dock .ink-sep { display: none; }
+  .ink-tool-btn { width: 42px; height: 42px; }
+  .ink-act-btn { width: 42px; height: 42px; }
+  .ink-size-btn { height: 40px; }
+  .ink-hint { bottom: calc(128px + env(safe-area-inset-bottom)); }
+  .ink-selbar { bottom: calc(128px + env(safe-area-inset-bottom)); }
+  body.ink-full-on .toast { bottom: calc(192px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 370px) {
+  .ink-tool-btn { width: 39px; }
+  .ink-act-btn { width: 39px; }
+  .ink-size-btn { width: 34px; }
+  .ink-dock .ink-swatch { width: 29px; height: 29px; }
+  .ink-swatch i { width: 22px; height: 22px; }
+}
 
 .fb { border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
 .fb.ok { background: var(--green-weak); }
@@ -1003,7 +1152,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
-          <div class="k">版本</div><div id="appVer">v1.0.0</div>
+          <div class="k">版本</div><div id="appVer">v1.1.0</div>
           <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
@@ -1034,11 +1183,39 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 <div class="sheet-wrap" id="sheetWrap">
   <div class="scrim" data-close></div>
   <div class="sheet" id="sheet"><div class="grabber"></div><div id="sheetBody"></div></div>
-  <div class="ink-bar" id="inkBar" hidden>
-    <span class="ink-tag">手写中</span>
-    <button type="button" id="inkUndo">撤销</button>
-    <button type="button" id="inkClear">清空</button>
-    <button type="button" id="inkDone" class="primary">完成手写</button>
+  <div class="ink-dock" id="inkDock" hidden>
+    <div class="ink-dock-inner" role="toolbar" aria-label="手写工具">
+      <div class="ink-grp ink-tools">
+        <button type="button" class="ink-tool-btn" data-ink-tool="hand" aria-label="浏览题目"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v1"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
+        <button type="button" class="ink-tool-btn active" data-ink-tool="pen" aria-label="画笔"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l4.2-1.1L20 7.1a2.1 2.1 0 0 0-3-3L4.1 16.8 3 21Z"/><path d="M14.5 5.5l4 4"/></svg></button>
+        <button type="button" class="ink-tool-btn" data-ink-tool="eraser" aria-label="橡皮擦"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg></button>
+        <button type="button" class="ink-tool-btn" data-ink-tool="lasso" aria-label="框选删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/><circle cx="5" cy="16" r="2"/></svg></button>
+      </div>
+      <span class="ink-sep"></span>
+      <div class="ink-grp ink-colors" id="inkColors">
+        <button type="button" class="ink-swatch active" data-ink-color="#215CE8" style="--sw:#215CE8" aria-label="蓝色"><i style="background:#215CE8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></i></button>
+        <button type="button" class="ink-swatch" data-ink-color="#17253E" style="--sw:#17253E" aria-label="黑色"><i style="background:#17253E"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></i></button>
+        <button type="button" class="ink-swatch" data-ink-color="#DC3C4A" style="--sw:#DC3C4A" aria-label="红色"><i style="background:#DC3C4A"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></i></button>
+      </div>
+      <span class="ink-sep"></span>
+      <div class="ink-grp ink-sizes" id="inkSizes">
+        <button type="button" class="ink-size-btn" data-size="0" aria-label="细"><i class="line"></i><i class="dot"></i></button>
+        <button type="button" class="ink-size-btn active" data-size="1" aria-label="中"><i class="line"></i><i class="dot"></i></button>
+        <button type="button" class="ink-size-btn" data-size="2" aria-label="粗"><i class="line"></i><i class="dot"></i></button>
+      </div>
+      <span class="ink-sep"></span>
+      <div class="ink-grp ink-actions">
+        <button type="button" class="ink-act-btn" id="inkUndo" aria-label="撤销" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+        <button type="button" class="ink-act-btn" id="inkRedo" aria-label="重做" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+        <button type="button" class="ink-act-btn danger" id="inkClear" aria-label="清空本题笔迹" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <div class="ink-hint" id="inkHint" hidden></div>
+  <div class="ink-selbar" id="inkSelBar" hidden>
+    <span class="n" id="inkSelN">已选 0 笔</span>
+    <button type="button" class="cancel" id="inkSelCancel">取消</button>
+    <button type="button" class="del" id="inkSelDel">删除</button>
   </div>
 </div>
 
@@ -2970,7 +3147,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     openSheet(`
       <div class="sheet-head">
         <div class="t">${esc(q.module)} · ${esc(q.question_type)}${setLabel}</div>
-        <div class="head-right">${IS_IOS ? '<button class="ink-toggle" id="btnInk" type="button">手写</button>' : ''}<span class="progress">${session.pos + 1}/${session.queue.length}</span><button class="x" data-close>✕</button></div>
+        <div class="head-right">${IS_IOS ? '<button class="ink-toggle" id="btnInk" type="button"></button>' : ''}<span class="progress">${session.pos + 1}/${session.queue.length}</span><button class="x" data-close>✕</button></div>
       </div>
       <div class="card">
         <div class="qimg" id="reviewImg"></div>
@@ -2986,61 +3163,118 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (IS_IOS) setupInk();
   }
 
-  /* ---------- iOS 二刷手写层：在题目原图 / 选项上直接写，写完切回点选 ---------- */
+  /* ---------- iOS 二刷手写层：全屏纸面演算（仅 iOS/iPadOS） ---------- */
   const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  const ink = {
-    canvas: null, ctx: null, active: false, pid: null, sawPen: false, lastPenAt: 0,
-    strokes: [], cur: null, w: 0, h: 0, dpr: 1, ro: null, boundBar: false
+  const INK_COLORS = ['#215CE8', '#17253E', '#DC3C4A'];
+  const INK_SIZES = [2.2, 3.4, 5.0];
+  const INK_ERASERS = [14, 26, 42];
+  const INK_TIPS = { hand: '单指滑动浏览，可直接点选项作答', pen: '', eraser: '在笔迹上滑动擦除', lasso: '圈出要删除的笔迹' };
+  const INK_SVG = {
+    pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l4.2-1.1L20 7.1a2.1 2.1 0 0 0-3-3L4.1 16.8 3 21Z"/><path d="M14.5 5.5l4 4"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>'
   };
-  const INK_COLOR = '#2457d6';
+  const inkPrefs = { color: '#215CE8', slot: 1, eraserSlot: 1 };
+  try {
+    const saved = JSON.parse(localStorage.getItem('cuoti.ink.prefs') || 'null');
+    if (saved) {
+      if (INK_COLORS.includes(saved.color)) inkPrefs.color = saved.color;
+      if ([0, 1, 2].includes(saved.slot)) inkPrefs.slot = saved.slot;
+      if ([0, 1, 2].includes(saved.eraserSlot)) inkPrefs.eraserSlot = saved.eraserSlot;
+    }
+  } catch (e) { /* ignore */ }
+  function saveInkPrefs() { try { localStorage.setItem('cuoti.ink.prefs', JSON.stringify(inkPrefs)); } catch (e) { /* ignore */ } }
+
+  const ink = {
+    canvas: null, ctx: null, active: false, tool: 'pen', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
+    strokes: [], cur: null, lasso: null, sel: null,
+    undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
+    w: 0, h: 0, dpr: 1, ox: 0, oy: 0, ro: null, bound: false, onResize: null
+  };
 
   function inkCleanup() {
     if (ink.ro) { try { ink.ro.disconnect(); } catch (e) { /* ignore */ } ink.ro = null; }
-    ink.canvas = null; ink.ctx = null; ink.active = false; ink.pid = null;
-    ink.cur = null; ink.strokes = []; ink.w = 0; ink.h = 0; ink.sawPen = false;
-    const bar = $('#inkBar'); if (bar) bar.hidden = true;
+    if (ink.onResize) { window.removeEventListener('resize', ink.onResize); ink.onResize = null; }
+    const wrap = $('#sheetWrap');
+    if (wrap) { wrap.classList.remove('ink-full', 'ink-light'); wrap.style.removeProperty('--ink-col-w'); }
+    document.body.classList.remove('ink-full-on');
+    const dock = $('#inkDock'); if (dock) dock.hidden = true;
+    const hint = $('#inkHint'); if (hint) { hint.hidden = true; hint.classList.remove('show'); }
+    const sel = $('#inkSelBar'); if (sel) sel.hidden = true;
+    Object.assign(ink, {
+      canvas: null, ctx: null, active: false, tool: 'pen', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
+      strokes: [], cur: null, lasso: null, sel: null,
+      undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
+      w: 0, h: 0, dpr: 1, ox: 0, oy: 0
+    });
   }
 
-  function inkWidth(p) {
-    const v = p == null ? 0.5 : Math.max(0, Math.min(1, p));
-    return 1.4 + 3.0 * v;
+  function inkStrokeW(st, p) {
+    const pr = p == null ? 0.5 : Math.max(0, Math.min(1, p));
+    return Math.max(0.6, st.w * (0.62 + 0.76 * pr));
   }
-
-  function inkDot(ctx, pt) {
-    const w = inkWidth(pt.p);
-    ctx.fillStyle = INK_COLOR;
+  function inkDot(ctx, st, pt) {
+    const w = inkStrokeW(st, pt.p);
+    ctx.fillStyle = st.color;
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, w / 2, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  function inkSeg(ctx, a, b) {
-    ctx.strokeStyle = INK_COLOR;
+  function inkSeg(ctx, st, a, b) {
+    ctx.strokeStyle = st.color;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = inkWidth((a.p + b.p) / 2);
+    ctx.lineWidth = inkStrokeW(st, (a.p + b.p) / 2);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
   }
-
-  function inkDrawStroke(ctx, stroke) {
-    const pts = stroke.pts;
+  function inkDrawStroke(ctx, st) {
+    const pts = st.pts;
     if (!pts.length) return;
-    if (pts.length === 1) { inkDot(ctx, pts[0]); return; }
-    for (let i = 1; i < pts.length; i++) inkSeg(ctx, pts[i - 1], pts[i]);
+    if (pts.length === 1) { inkDot(ctx, st, pts[0]); return; }
+    for (let i = 1; i < pts.length; i++) inkSeg(ctx, st, pts[i - 1], pts[i]);
+  }
+  function inkApplyTransform(ctx) {
+    ctx.setTransform(ink.dpr, 0, 0, ink.dpr, ink.ox * ink.dpr, ink.oy * ink.dpr);
+  }
+  function inkRedraw() {
+    const cv = ink.canvas, ctx = ink.ctx;
+    if (!cv || !ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.save();
+    inkApplyTransform(ctx);
+    const hasSel = !!(ink.sel && ink.sel.size > 0);
+    for (let i = 0; i < ink.strokes.length; i++) {
+      ctx.globalAlpha = hasSel && !ink.sel.has(i) ? 0.22 : 1;
+      inkDrawStroke(ctx, ink.strokes[i]);
+    }
+    ctx.globalAlpha = 1;
+    const path = ink.lasso;
+    if (path && path.length > 1) {
+      ctx.beginPath();
+      ctx.moveTo(path[0].x, path[0].y);
+      for (let i = 1; i < path.length; i++) ctx.lineTo(path[i].x, path[i].y);
+      if (hasSel) ctx.closePath();
+      ctx.fillStyle = 'rgba(33, 92, 232, .09)';
+      if (hasSel) ctx.fill();
+      ctx.strokeStyle = 'rgba(33, 92, 232, .85)';
+      ctx.lineWidth = 1.8;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.setLineDash([6, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
   }
 
-  function inkRedraw() {
-    if (!ink.ctx || !ink.canvas) return;
-    const ctx = ink.ctx;
-    ctx.save();
-    ctx.setTransform(ink.dpr, 0, 0, ink.dpr, 0, 0);
-    ctx.clearRect(0, 0, ink.w, ink.h);
-    for (const st of ink.strokes) inkDrawStroke(ctx, st);
-    ctx.restore();
+  function inkTargetColW() {
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const sheetW = vw >= 900 ? Math.min(760, vw - 260) : vw;
+    return Math.max(240, Math.round(sheetW - 32));
   }
 
   function inkResize() {
@@ -3050,26 +3284,31 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (!sheet) return;
     const w = Math.max(1, sheet.clientWidth);
     const h = Math.max(1, sheet.scrollHeight);
-    if (w === ink.w && h === ink.h) return;
-    const oldW = ink.w;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    ink.w = w; ink.h = h; ink.dpr = dpr;
-    cv.width = Math.round(w * dpr);
-    cv.height = Math.round(h * dpr);
-    cv.style.width = w + 'px';
-    cv.style.height = h + 'px';
-    ink.ctx = cv.getContext('2d');
-    ink.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // 宽度变化（横竖屏切换）时按比例保持笔迹位置
-    if (oldW && oldW !== w) {
-      const k = w / oldW;
-      ink.strokes.forEach((st) => st.pts.forEach((pt) => { pt.x *= k; }));
+    const oldOx = ink.ox, oldOy = ink.oy;
+    const sizeChanged = (w !== ink.w || h !== ink.h || dpr !== ink.dpr);
+    if (sizeChanged) {
+      ink.w = w; ink.h = h; ink.dpr = dpr;
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      cv.style.width = w + 'px';
+      cv.style.height = h + 'px';
     }
-    inkRedraw();
+    const card = $('#sheetBody .card');
+    const vr = cv.getBoundingClientRect();
+    if (card) {
+      const cr = card.getBoundingClientRect();
+      ink.ox = cr.left - vr.left;
+      ink.oy = cr.top - vr.top;
+    } else {
+      ink.ox = 0; ink.oy = 0;
+    }
+    if (sizeChanged || oldOx !== ink.ox || oldOy !== ink.oy) inkRedraw();
   }
 
-  function inkPoint(e) {
-    const r = ink.canvas.getBoundingClientRect();
+  function inkPaperPoint(e) {
+    const card = $('#sheetBody .card');
+    const r = card ? card.getBoundingClientRect() : ink.canvas.getBoundingClientRect();
     let p = 0.5;
     if (e.pointerType === 'pen' && e.pressure > 0) p = e.pressure;
     else if (e.pressure > 0 && e.pressure < 1) p = e.pressure;
@@ -3078,86 +3317,361 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   function inkBlockedTouch(e) {
     if (e.pointerType !== 'touch') return false;
-    // 用过 Apple Pencil 后 2 秒内的手指/手掌触摸当作掌托忽略
-    return ink.sawPen && (performance.now() - ink.lastPenAt) < 2000;
+    return ink.penDown || (ink.sawPen && (performance.now() - ink.lastPenAt) < 4000);
+  }
+
+  function inkPushUndo(snapshot) {
+    ink.undoStack.push(snapshot);
+    if (ink.undoStack.length > 60) ink.undoStack.shift();
+    ink.redoStack = [];
+  }
+  function inkUndo() {
+    if (!ink.undoStack.length || !ink.canvas) return;
+    ink.redoStack.push(ink.strokes.slice());
+    ink.strokes = ink.undoStack.pop();
+    ink.sel = null; ink.lasso = null;
+    inkRedraw(); inkSyncUI();
+  }
+  function inkRedo() {
+    if (!ink.redoStack.length || !ink.canvas) return;
+    ink.undoStack.push(ink.strokes.slice());
+    ink.strokes = ink.redoStack.pop();
+    ink.sel = null; ink.lasso = null;
+    inkRedraw(); inkSyncUI();
+  }
+
+  function inkEraseRadius() { return INK_ERASERS[inkPrefs.eraserSlot] / 2; }
+  function inkEraseAt(strokes, pt, r) {
+    let changed = false;
+    const out = [];
+    for (const s of strokes) {
+      let hit = false;
+      let run = [];
+      const keep = [];
+      const lim = r + Math.min(3, s.w * 0.35);
+      for (const p of s.pts) {
+        if (Math.hypot(p.x - pt.x, p.y - pt.y) <= lim) {
+          hit = true;
+          if (run.length) { keep.push(run); run = []; }
+        } else run.push(p);
+      }
+      if (!hit) { out.push(s); continue; }
+      changed = true;
+      if (run.length) keep.push(run);
+      for (const piece of keep) {
+        if (piece.length >= 2 || (s.pts.length === 1 && piece.length === 1)) out.push({ color: s.color, w: s.w, pts: piece });
+      }
+    }
+    return changed ? out : strokes;
+  }
+  function inkEraseGesture(pt) {
+    const r = inkEraseRadius();
+    const apply = (p) => {
+      const next = inkEraseAt(ink.strokes, p, r);
+      if (next === ink.strokes) return;
+      if (!ink.gestureChanged) {
+        ink.gestureChanged = true;
+        inkPushUndo(ink.gestureBefore);
+      }
+      ink.strokes = next;
+    };
+    const prev = ink.lastErase;
+    if (!prev) apply(pt);
+    else {
+      const d = Math.hypot(pt.x - prev.x, pt.y - prev.y);
+      const steps = Math.max(1, Math.ceil(d / Math.max(2, r * 0.35)));
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        apply({ x: prev.x + (pt.x - prev.x) * t, y: prev.y + (pt.y - prev.y) * t });
+      }
+    }
+    ink.lastErase = pt;
+    if (ink.gestureChanged) inkRedraw();
+  }
+
+  function inkPointInPoly(pt, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+      if (((yi > pt.y) !== (yj > pt.y)) && (pt.x < (xj - xi) * (pt.y - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
   }
 
   function inkDown(e) {
-    if (!ink.active || !ink.canvas) return;
+    if (!ink.active || !ink.canvas || ink.tool === 'hand') return;
     if (ink.pid !== null) return;
     if (inkBlockedTouch(e)) return;
-    if (e.pointerType === 'pen') { ink.sawPen = true; ink.lastPenAt = performance.now(); }
+    if (e.pointerType === 'pen') { ink.sawPen = true; ink.penDown = true; ink.lastPenAt = performance.now(); }
     e.preventDefault();
     ink.pid = e.pointerId;
     try { ink.canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    const pt = inkPoint(e);
-    ink.cur = { pts: [pt] };
-    ink.strokes.push(ink.cur);
-    inkDot(ink.ctx, pt);
+    const pt = inkPaperPoint(e);
+    if (ink.tool === 'pen') {
+      ink.sel = null; ink.lasso = null;
+      inkPushUndo(ink.strokes.slice());
+      ink.cur = { color: inkPrefs.color, w: INK_SIZES[inkPrefs.slot], pts: [pt] };
+      ink.strokes.push(ink.cur);
+      inkRedraw(); inkSyncUI();
+    } else if (ink.tool === 'eraser') {
+      ink.gestureBefore = ink.strokes;
+      ink.gestureChanged = false;
+      ink.lastErase = null;
+      inkEraseGesture(pt);
+    } else if (ink.tool === 'lasso') {
+      ink.sel = null;
+      ink.lasso = [pt];
+      inkRedraw();
+    }
   }
 
   function inkMove(e) {
-    if (!ink.active || !ink.canvas || e.pointerId !== ink.pid || !ink.cur) return;
-    if (e.pointerType === 'pen') { ink.sawPen = true; ink.lastPenAt = performance.now(); }
+    if (!ink.active || !ink.canvas) return;
+    if (ink.pid === null || e.pointerId !== ink.pid) return;
     if (inkBlockedTouch(e)) return;
+    if (e.pointerType === 'pen') ink.lastPenAt = performance.now();
     e.preventDefault();
     const evs = (e.getCoalescedEvents ? e.getCoalescedEvents() : null);
     const list = (evs && evs.length) ? evs : [e];
-    for (const ev of list) {
-      const pt = inkPoint(ev);
-      const prev = ink.cur.pts[ink.cur.pts.length - 1];
-      if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 0.6) continue;
-      ink.cur.pts.push(pt);
-      if (prev) inkSeg(ink.ctx, prev, pt);
+    if (ink.tool === 'pen' && ink.cur) {
+      const ctx = ink.ctx, st = ink.cur;
+      ctx.save();
+      inkApplyTransform(ctx);
+      for (const ev of list) {
+        const pt = inkPaperPoint(ev);
+        const prev = st.pts[st.pts.length - 1];
+        if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 0.6) continue;
+        st.pts.push(pt);
+        if (prev) inkSeg(ctx, st, prev, pt);
+      }
+      ctx.restore();
+    } else if (ink.tool === 'eraser') {
+      for (const ev of list) inkEraseGesture(inkPaperPoint(ev));
+    } else if (ink.tool === 'lasso' && ink.lasso) {
+      for (const ev of list) {
+        const pt = inkPaperPoint(ev);
+        const prev = ink.lasso[ink.lasso.length - 1];
+        if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 2) continue;
+        ink.lasso.push(pt);
+      }
+      inkRedraw();
+    }
+  }
+
+  function inkFinishLasso() {
+    const path = ink.lasso;
+    if (!path || path.length < 3) {
+      ink.lasso = null; ink.sel = null;
+      inkRedraw(); inkSyncUI();
+      return;
+    }
+    const picked = new Set();
+    ink.strokes.forEach((s, i) => {
+      if (!s.pts.length) return;
+      let cnt = 0;
+      for (const p of s.pts) if (inkPointInPoly(p, path)) cnt++;
+      if (cnt / s.pts.length >= 0.5) picked.add(i);
+    });
+    if (picked.size) {
+      ink.sel = picked;
+      ink.lasso = path;
+      inkRedraw(); inkSyncUI();
+    } else {
+      ink.sel = null; ink.lasso = null;
+      inkRedraw(); inkSyncUI();
+      toast('没有框到笔迹，再圈一次');
     }
   }
 
   function inkUp(e) {
     if (!ink.canvas || e.pointerId !== ink.pid) return;
-    ink.pid = null; ink.cur = null;
+    if (e.pointerType === 'pen') { ink.penDown = false; ink.lastPenAt = performance.now(); }
+    ink.pid = null;
     try { ink.canvas.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    if (ink.tool === 'pen') {
+      ink.cur = null;
+      inkSyncUI();
+    } else if (ink.tool === 'eraser') {
+      ink.lastErase = null; ink.gestureBefore = null;
+      inkSyncUI();
+    } else if (ink.tool === 'lasso') {
+      inkFinishLasso();
+    }
+  }
+
+  function inkCancelSelection() {
+    if (!ink.canvas) return;
+    ink.sel = null; ink.lasso = null;
+    inkRedraw(); inkSyncUI();
+  }
+  function inkDeleteSelection() {
+    if (!ink.canvas || !ink.sel || !ink.sel.size) return;
+    const sel = ink.sel;
+    const before = ink.strokes.slice();
+    ink.strokes = ink.strokes.filter((_, i) => !sel.has(i));
+    inkPushUndo(before);
+    const n = sel.size;
+    ink.sel = null; ink.lasso = null;
+    inkSetTool('pen');
+    toast(`已删除 ${n} 笔`);
+  }
+  function inkClearAll() {
+    if (!ink.canvas || !ink.strokes.length) return;
+    inkPushUndo(ink.strokes.slice());
+    ink.strokes = []; ink.sel = null; ink.lasso = null;
+    inkRedraw(); inkSyncUI();
+    toast('已清空本题笔迹', '撤销', () => { if (ink.canvas) inkUndo(); });
+  }
+
+  function inkSetTool(t) {
+    if (!ink.canvas) return;
+    ink.tool = t;
+    ink.pid = null; ink.cur = null;
+    ink.lasso = null; ink.sel = null;
+    ink.penDown = false;
+    const cv = ink.canvas;
+    cv.classList.toggle('on', ink.active && t !== 'hand');
+    cv.classList.toggle('pass', ink.active && t === 'hand');
+    inkRedraw(); inkSyncUI();
+  }
+
+  function inkSyncUI() {
+    const dock = $('#inkDock');
+    if (!dock) return;
+    dock.hidden = !ink.active;
+    $$('#inkDock [data-ink-tool]').forEach((b) => {
+      const on = b.dataset.inkTool === ink.tool;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $$('#inkColors .ink-swatch').forEach((b) => {
+      const on = b.dataset.inkColor === inkPrefs.color;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const sizeBox = $('#inkSizes');
+    if (sizeBox) {
+      const er = ink.tool === 'eraser';
+      sizeBox.classList.toggle('is-eraser', er);
+      sizeBox.classList.toggle('is-disabled', ink.tool === 'lasso' || ink.tool === 'hand');
+      const slot = er ? inkPrefs.eraserSlot : inkPrefs.slot;
+      $$('#inkSizes .ink-size-btn').forEach((b) => {
+        const on = +b.dataset.size === slot;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+    const undo = $('#inkUndo'), redo = $('#inkRedo'), clear = $('#inkClear');
+    if (undo) undo.disabled = !ink.undoStack.length;
+    if (redo) redo.disabled = !ink.redoStack.length;
+    if (clear) clear.disabled = !ink.strokes.length;
+    const btn = $('#btnInk');
+    if (btn) {
+      btn.classList.toggle('on', ink.active);
+      btn.innerHTML = ink.active ? INK_SVG.check + '完成' : INK_SVG.pen + '手写';
+      btn.setAttribute('aria-label', ink.active ? '完成手写，返回答题' : '进入全屏手写演算');
+    }
+    const hasSel = !!(ink.sel && ink.sel.size);
+    const selBar = $('#inkSelBar'), hint = $('#inkHint');
+    if (selBar) {
+      selBar.hidden = !(ink.active && hasSel);
+      const n = $('#inkSelN');
+      if (n && hasSel) n.textContent = `已选 ${ink.sel.size} 笔`;
+    }
+    if (hint) {
+      const text = ink.active && !hasSel ? (INK_TIPS[ink.tool] || '') : '';
+      if (text) { hint.hidden = false; hint.textContent = text; hint.classList.add('show'); }
+      else { hint.classList.remove('show'); hint.hidden = true; }
+    }
   }
 
   function setInkActive(on) {
     const cv = ink.canvas;
     if (!cv) return;
-    ink.active = !!on;
-    ink.pid = null; ink.cur = null;
-    cv.classList.toggle('on', ink.active);
-    const bar = $('#inkBar'); if (bar) bar.hidden = !ink.active;
-    const b = $('#btnInk');
-    if (b) { b.classList.toggle('on', ink.active); b.textContent = ink.active ? '手写中' : '手写'; }
-    if (ink.active) {
-      ink.sawPen = false;
-      inkResize();
-      cv.classList.add('on');
+    const wrap = $('#sheetWrap'), sheet = $('#sheet');
+    if (!wrap || !sheet) return;
+    if (on) {
+      const card = $('#sheetBody .card');
+      const cw = card ? card.getBoundingClientRect().width : sheet.getBoundingClientRect().width - 32;
+      wrap.style.setProperty('--ink-col-w', Math.round(cw) + 'px');
+      wrap.classList.add('ink-light', 'ink-full');
+      ink.active = true;
+      ink.tool = 'pen';
+      ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.penDown = false;
+      document.body.classList.add('ink-full-on');
+      sheet.scrollTop = 0;
+      cv.classList.add('on'); cv.classList.remove('pass');
     } else {
-      cv.classList.remove('on');
+      wrap.classList.remove('ink-full');
+      wrap.style.removeProperty('--ink-col-w');
+      ink.active = false;
+      ink.tool = 'pen';
+      ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.penDown = false;
+      document.body.classList.remove('ink-full-on');
+      cv.classList.remove('on', 'pass');
+      sheet.scrollTop = 0;
     }
+    inkSyncUI();
+    const refresh = () => { if (ink.canvas === cv) { inkResize(); inkRedraw(); } };
+    requestAnimationFrame(refresh);
+    setTimeout(refresh, 150);
+  }
+
+  function bindInkDock() {
+    const dock = $('#inkDock');
+    if (!dock) return;
+    dock.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b || !ink.canvas) return;
+      if (b.dataset.inkTool) { inkSetTool(b.dataset.inkTool); return; }
+      if (b.dataset.inkColor) {
+        inkPrefs.color = b.dataset.inkColor;
+        saveInkPrefs();
+        inkSetTool('pen');
+        return;
+      }
+      if (b.dataset.size != null) {
+        const slot = +b.dataset.size;
+        if (ink.tool === 'eraser') inkPrefs.eraserSlot = slot;
+        else inkPrefs.slot = slot;
+        saveInkPrefs();
+        inkSyncUI();
+        return;
+      }
+      if (b.id === 'inkUndo') { inkUndo(); return; }
+      if (b.id === 'inkRedo') { inkRedo(); return; }
+      if (b.id === 'inkClear') { inkClearAll(); return; }
+    });
+    const del = $('#inkSelDel'), cancel = $('#inkSelCancel');
+    if (del) del.addEventListener('click', inkDeleteSelection);
+    if (cancel) cancel.addEventListener('click', inkCancelSelection);
+    ink.bound = true;
   }
 
   function setupInk() {
     const cv = $('#inkCanvas');
     if (!cv) return;
-    ink.canvas = cv; ink.ctx = cv.getContext('2d');
-    ink.active = false; ink.pid = null; ink.cur = null; ink.strokes = []; ink.w = 0; ink.h = 0; ink.sawPen = false;
+    ink.canvas = cv;
+    ink.ctx = cv.getContext('2d');
+    ink.active = false; ink.tool = 'pen'; ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null;
+    ink.strokes = []; ink.undoStack = []; ink.redoStack = [];
+    ink.gestureBefore = null; ink.gestureChanged = false; ink.lastErase = null;
+    ink.w = 0; ink.h = 0; ink.dpr = 1; ink.ox = 0; ink.oy = 0;
+    ink.sawPen = false; ink.penDown = false; ink.lastPenAt = 0;
+    const wrap = $('#sheetWrap');
+    if (wrap) { wrap.classList.remove('ink-light', 'ink-full'); wrap.style.removeProperty('--ink-col-w'); }
+    document.body.classList.remove('ink-full-on');
+    if (!ink.bound) bindInkDock();
     const btn = $('#btnInk');
     if (btn) btn.addEventListener('click', () => setInkActive(!ink.active));
     cv.addEventListener('pointerdown', inkDown);
     cv.addEventListener('pointermove', inkMove);
     cv.addEventListener('pointerup', inkUp);
     cv.addEventListener('pointercancel', inkUp);
-    cv.addEventListener('pointerleave', inkUp);
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
-    if (!ink.boundBar) {
-      ink.boundBar = true;
-      $('#inkUndo').addEventListener('click', () => {
-        if (!ink.strokes.length) return;
-        ink.strokes.pop(); inkRedraw();
-      });
-      $('#inkClear').addEventListener('click', () => { ink.strokes = []; inkRedraw(); });
-      $('#inkDone').addEventListener('click', () => setInkActive(false));
-    }
+    ink.onResize = () => { if (ink.canvas !== cv) return; if (ink.active) { const wrap = $('#sheetWrap'); if (wrap) wrap.style.setProperty('--ink-col-w', inkTargetColW() + 'px'); } inkResize(); };
+    window.addEventListener('resize', ink.onResize);
+    inkSyncUI();
     requestAnimationFrame(() => {
       if (ink.canvas !== cv) return;
       inkResize();
@@ -3174,6 +3688,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   async function pickAnswer(k) {
     if (session.answered) return;
+    if (IS_IOS && ink.active) setInkActive(false);
     const q = findQ(session.queue[session.pos]);
     if (!q) return;
     session.answered = true;
@@ -3191,6 +3706,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   function showAnswerFallback() {
+    if (IS_IOS && ink.active) setInkActive(false);
     const q = findQ(session.queue[session.pos]);
     if (!q) return;
     $('#fb').innerHTML = `<div class="card tight"><div class="ans-line"><span class="chip">正确答案 ${esc(q.correct_answer)}</span><span class="chip gray">我原先 ${esc(q.user_answer || '未作答')}</span></div></div>
