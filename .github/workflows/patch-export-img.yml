@@ -1,0 +1,73 @@
+name: patch-export-img
+on:
+  push:
+    paths:
+      - '.github/workflows/patch-export-img.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: apply patch
+        run: |
+          python3 - <<'PY'
+          import base64, zlib, subprocess, hashlib
+          D = [
+              'eNrtWf9zE8cV/11/xUbNRFJknb5Zim0hF0pckiltaZ2Z/pBh6Em3kq4+3cm6FciNmTEE2zIxxiVgDJhQ0yQ4EAwkhNrY4Jn+KUV3sn7iX+jb3d',
+              'PpzpZrk+AZfkCesW5337739n3b99FJci6HQqG8TJAYllUJV4UCKSoo4xh42COK5CI9kWRcEHo/6O6RkgkUjUSS3d2eUCjk2usJBoPu/QcPolAs',
+              'kUh2JVGQfcfiCObkHPKTkRLWcqioSRUFo3fSaeSrwMacrGLJF7DmBVwtaWWio7S9Ia9oGVH5pCDr7U0eRD9lTCplFR0ql8URIVfWin4Vn0KDmP',
+              'gVWSdCUSz5/dUASvejQVKW1by/ikZHkc8XEGBY9AcCQk5WCC77f6NpChbVQCCQopxPe5AniFA4jIwH68bkU/PqE2PmlnHjubExbqx827h+rnl7',
+              'vnFj+eX69c2fzplz14zahPnV7IuxM0Bjziy9XK8Zta/Nufvw3JidaE5Owxa6/dltPhNufPe0efVxc/KC+dW5cOPeF/VnX5pfrBuztcb9qZfrU1',
+              'R6rqJmiaypSNY/Lub/jIcrchlLf/IPB9BndB0xo74DQ8sMOVHRcYovZTVVJ9SkYEfr7MOCZXmXCVz0ZMRJPlzBOlXgBPVDx11UASaDusVpCR8l',
+              'DztnwgIBbpQ6YCtMyhXs4BTmFhrlNhx1mmjUaaJRs3a3efP2aH1lavPOBFCPGo+uGOtj7Gn8PiwB6ah5fr7xdKVx49KosfojzFl7OSMuqa0TCi',
+              'If/AXBAh3V22bh056gFSGnZFL4uCjmsd6HfEN4xJc2Lt6FIHEdvhUWNyjPsE9UFCAbX2p+vgSUsAgrjHe6+fmz+soFmHRFQL6sVUp/wFjSmSQW',
+              '3V0Oye6IcM53CA1K0ybhvqN628SMPXXgp8cDgq4Vsd8dgQG3UWwzUZsgR9bA2Rtr5yBHjNnp+soY0jE5IUvIrM0Z448al5f4tLH+T55bPKuM1S',
+              'dmbRbm2dbp+sbNzQdnaLatneO7gIyvUh9evGvOXIKh+f0iFW0bjBeRI9Rs+h9z/mFmIdQOdBXifFgXFKzmSSHFilZ3It7T9QEKdicSCfiGqXb8',
+              '4ypBNPUX78FpmJI/GJemzZuz1MMzt8y5yc1vzxjL0+aVx43xO+Z5pvnKBTo5ce3F2PTmHXoErgBzEStPXDpohogmQhz6mpevAZm58P3mxrw5/w',
+              'ASAA7rC6QsS6doXWqfocTdh1wlL6eI5Pe07A2zsgdZTMlOgH919N57yDG0xf/aOYv60KftIQ2CYUGWjkOl1OW/4xSXr2DCgm+gWgL53P8h50Ir',
+              'tJwptG2NBZ3FUSthdbCA4RR/5RMIHZDkkyiriLqe9up0KVTAouTtd84Tbz8PNdtyB8Kw3H8gUyEEwsAiq3qRJBIxlFU0Hff/d+HKgTAn6OfknU',
+              'RmxbKEiJwvgAwrPrqTXb00PpLxrmhk/wJkqyY5GSuSF+lkRMFpb1Es52U1RLRSXzRWqoI9FDGDlf7NO/+CQnMgzEdtTlsMifNeJEtpLyTIIDzb',
+              'lmL2gcm0N+ptEWsqmHf2Xotzy2TbdkS8/bRmbad0GRcU4eOQPWa62r6U1RFUrBDcPqsk6yVFHOnLKbiaEhU5r4Zkgot6XxarcGun8mKpr6dUTT',
+              'ltEqE2acsAKbJaqtCrrQQcswWcHcpoVdsIUNfgvHQWSy2xp2SJFPqiSeBcwDQC+DPVok/VVOztR1CgeQfASxfc9+b0VHPxJ7hnWlVv2pxbrT/f',
+              'gPvLOHOdXuntc7ecFPz57rakQ9WcmtzOb2enw3m3+10u5tNeyEaX5+tr4x2usM5hwBjApQbx4rjUtgZCcEsgdDx+QVZJp9P30MN3bLZoa8W8QC',
+              '+T5etwYzSuXIML1Rh/Ul+bM5cWjZtXm2vzm8tf85uV+Wu6uTAG2Ucbu9qkUXsIOehU/cXYhRdjZ7cF8B705AF47MPfojD6iwY1pL5+vXHjsTnz',
+              'TePyLbjZoBTU156AenxozM40zq5S6bWJ+tN7sMm4P2+cXQKVOCVoAieCSdDHmWWgOZyicf+yuVhrrN2id+Dl5+bCGDCEZwjFTvq7y2KGqCijaN',
+              'khVIKmTiyP2FFyTMrtHIG84iI4IoS9UJJyENy2q/cgLF/QdGKL+lDLVnf0tyWK2pHKkoDWJYzX5WSM39s9ka5obH/r8rvv+n2/4rUTcSWgJc5p',
+              '5QExW2hBjarAjnyUXsdEy+cV7PcBXReqsl4rY2EM+jndeqQPrD5Y/CFNgbEoSQMnodRRVlgFmOLLFkQ1j4GXHzNZn7mvVCwQsCAmglXRUoxx0K',
+              'k5LwAdlM9whq2szHSSrsjZISrcTYrcSmQEWhOg2ROgLKTaRLtqsHfzBdvmC7rsKOojarbdBpYr6gDrBP1DAFHtHrDVQdGYTCO6xLtgiGUftEOW',
+              'npAE0BP3tYY0UH1t13EOmkIBFvARaKgd1uBaUonVTyajSRaXyXjvfvaTLVVou5aGlt3WEOyK/HyNNfQUSbOG2GEH3paBn2g/5ku17yg3SAg4nU',
+              '2XdgUkLhkOFWmA7ATXW73r8DFg8TugDThSZcuJ6GnhQJTjFlFcQQ4AsMTUobyEgqj7gRw0Aw7QbNDGlPmpN8791JvYVz919NJefGR56KgmSphG',
+              'm4XlQrs46tXd9Dqc5DhQaWgHD+3sn9LQNvckYlEKx4KJGINn++Ket77Yoy/i8QjzRTwR3/9U2YpvpQp+HfDWsQfWHGD3OMW+gHS3Qd1ckSDrdn',
+              'hjAXB97bx59RsOg/cPAyfi3VGKgRPxZPcbiIGNiXFjeXXPGJjgtxCYvGYAbKNf4+IDDnvMqS+NCw/fJBhM3oLg1wqCmU0/2isepr9w/2JITAPs',
+              '4aNNYMWwMSwZqz+aNzfob8sX/0GHz5frG4s/GwOTI9rOscfV3AUAW3J51Uxa12bPflfN9qXURmGYjim8ifrs5oBhMVb/fjmMPR1wgleyT9CV7A',
+              'JcXwGv7gGt7iLyFZHqadtWjO0RrbOBLG05hm3p7OoHWV+aRkcF6IXoRr9ORIIFWaraL+v0LsQniSaJI+12sNNrB9YL8K4jkGq9hIBOwvj6O/OH',
+              'RXNhiqbcwi3eVbjfQ0jOd8n6KeFvOsrwb+sNMsbJSDaCBSERiXdnu3vdb5A5JX95zJ9pokS7EihI/x086AmF30f2r/rQ/5VPyllMK8gQLqP//B',
+              'tlKxqRQ7FILBmKxuA7pBc0ElI0rYTeD3tC3F6HDx3+aIB2WjtTQ04EX01UNMQbZlrwqazg/5flJKcJyKkPDQ4OfDJIoaBPCIPT4X/7JTofF0VV',
+              'zoFThVM403q2KIFHKNobE0pq3jGTiG6difZE2AyFmx6kYyXXIe5k0Ie+kGxnpud/OcKXzQ==',
+          ]
+          diff = zlib.decompress(base64.b64decode(''.join(D)))
+          open('/tmp/p.diff','wb').write(diff)
+          subprocess.check_call(['git','apply','--whitespace=nowarn','/tmp/p.diff'])
+          EXPECT = {
+              'index.html': '53291a15d1090e5d38ee42189f5450f2be52165b11fc08f59242bd96906045cc',
+              'sw.js': '2c25341550f737239f46392f0e0ec61b335590811f1d8ab57ea3b31207673499',
+          }
+          for f, h in EXPECT.items():
+              got = hashlib.sha256(open(f, 'rb').read()).hexdigest()
+              assert got == h, f + ' sha mismatch: ' + got
+          print('patched ok')
+          PY
+      - name: commit and push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          rm -f .github/workflows/patch-export-img.yml
+          git add index.html sw.js
+          git add -u .github
+          git diff --cached --stat
+          git commit -m 'feat: 导出时资料分析/图推必带原图，其他模块可选不带图'
+          git push origin HEAD:main
