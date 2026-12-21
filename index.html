@@ -420,22 +420,23 @@ a { color: var(--blue); text-decoration: none; }
 .sheet-wrap.ink-full .sheet-head {
   position: sticky; top: 0; z-index: 9;
   margin: 0 -16px 14px; padding: calc(6px + env(safe-area-inset-top)) 16px 6px;
-  display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 10px; align-items: center;
   background: rgba(255, 255, 255, .86);
   -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
   border-bottom: .5px solid rgba(60, 60, 67, .12);
 }
 .sheet-wrap.ink-full .sheet-head .t {
+  grid-column: 1; grid-row: 1; justify-self: start; max-width: 100%;
   font-size: 17px; font-weight: 700; letter-spacing: -.01em;
-  flex: 1 1 0; min-width: 0; order: 1;
+  min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 0;
 }
-.sheet-wrap.ink-full .sheet-head .head-right { flex: none; order: 3; }
+.sheet-wrap.ink-full .sheet-head .head-right { grid-column: 3; grid-row: 1; justify-self: end; flex: none; }
 .sheet-wrap.ink-full .sheet-head .x { display: none; }
-/* 手写工具栏放进顶部标题行，与「下一题」蓝色按钮同一行 */
+/* 手写工具栏居中放进顶部标题行，两侧标题与操作区等宽，工具条始终在屏幕正中 */
 .sheet-wrap.ink-full .sheet-head .ink-dock {
   position: relative; left: auto; bottom: auto; transform: none;
-  order: 2; flex: 0 0 auto; max-width: none; z-index: auto; animation: none;
+  grid-column: 2; grid-row: 1; justify-self: center; flex: none; max-width: none; z-index: auto; animation: none;
 }
 .sheet-wrap.ink-full .sheet-head .ink-eraser-menu {
   bottom: auto; top: calc(100% + 10px);
@@ -579,7 +580,8 @@ body.ink-full-on .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
   body.ink-full-on .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 960px) {
-  .sheet-wrap.ink-full .sheet-head { flex-wrap: wrap; row-gap: 6px; }
+  .sheet-wrap.ink-full .sheet-head { display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 6px; }
+  .sheet-wrap.ink-full .sheet-head .t { flex: 1 1 0; order: 1; }
   .sheet-wrap.ink-full .sheet-head .head-right { order: 2; }
   .sheet-wrap.ink-full .sheet-head .ink-dock {
     order: 3; flex: 0 0 100%; display: flex; justify-content: center;
@@ -1250,7 +1252,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
-          <div class="k">版本</div><div id="appVer">v1.2.4</div>
+          <div class="k">版本</div><div id="appVer">v1.2.5</div>
           <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
@@ -3833,6 +3835,21 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     inkRedraw(); inkSyncUI();
     toast('已清空本题笔迹', '撤销', () => { if (ink.canvas) inkUndo(); });
   }
+  /* 答题完成后立刻丢弃草稿：笔迹只活在当前题的内存里，不落盘、不可撤销找回 */
+  function inkDiscardDraft() {
+    inkStopMomentum();
+    ink.touch = null;
+    ink.pid = null; ink.cur = null;
+    ink.lasso = null; ink.sel = null; ink.drag = null;
+    ink.penDown = false; ink.gestureBefore = null; ink.gestureChanged = false; ink.lastErase = null;
+    ink.strokes = []; ink.undoStack = []; ink.redoStack = [];
+    inkCloseEraserMenu();
+    if (ink.canvas) {
+      if (ink.tool !== 'hand') { ink.tool = 'hand'; ink.canvas.classList.add('pass'); }
+      inkRedraw();
+    }
+    inkSyncUI();
+  }
 
   function inkSetTool(t) {
     if (!ink.canvas) return;
@@ -4151,6 +4168,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       <button class="btn block primary" id="btnNext">${last ? '完成本轮' : '下一题'}</button>
       <div class="hint next-hint" style="text-align:center">${right ? '答对就过，间隔自动往后推' : '把解析过一遍，再进下一题'}</div>
     `;
+    if (IS_IOS && ink.active) inkDiscardDraft();
     if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); });
   }
 
