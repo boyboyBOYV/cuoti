@@ -350,6 +350,35 @@ a { color: var(--blue); text-decoration: none; }
 .exam-opt:disabled { cursor: default; }
 .exam-opt + .exam-opt { margin-top: 0; }
 
+/* iOS 二刷手写层（仅在 iOS/iPadOS 的答题弹层里启用） */
+.ink-toggle {
+  border: 0; background: var(--fill); color: var(--text);
+  border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600;
+  white-space: nowrap; line-height: 1.2;
+}
+.ink-toggle.on { background: var(--blue); color: #fff; }
+.ink-canvas {
+  position: absolute; left: 0; top: 0; z-index: 4;
+  touch-action: none; pointer-events: none; -webkit-user-select: none; user-select: none;
+}
+.ink-canvas.on { pointer-events: auto; cursor: crosshair; }
+.ink-bar {
+  position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom));
+  transform: translateX(-50%); z-index: 40;
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 999px;
+  background: rgba(28, 28, 30, .92); box-shadow: 0 8px 24px rgba(0, 0, 0, .24);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.ink-bar[hidden] { display: none; }
+.ink-bar button {
+  border: 0; background: rgba(255, 255, 255, .16); color: #fff;
+  font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: 999px;
+  white-space: nowrap; line-height: 1.2;
+}
+.ink-bar button.primary { background: #fff; color: #111; }
+.ink-bar .ink-tag { color: rgba(255, 255, 255, .72); font-size: 12px; padding: 0 4px 0 6px; white-space: nowrap; }
+
 .fb { border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
 .fb.ok { background: var(--green-weak); }
 .fb.bad { background: var(--red-weak); }
@@ -1005,6 +1034,12 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 <div class="sheet-wrap" id="sheetWrap">
   <div class="scrim" data-close></div>
   <div class="sheet" id="sheet"><div class="grabber"></div><div id="sheetBody"></div></div>
+  <div class="ink-bar" id="inkBar" hidden>
+    <span class="ink-tag">手写中</span>
+    <button type="button" id="inkUndo">撤销</button>
+    <button type="button" id="inkClear">清空</button>
+    <button type="button" id="inkDone" class="primary">完成手写</button>
+  </div>
 </div>
 
 <div class="crop-wrap" id="cropWrap" aria-hidden="true">
@@ -2343,11 +2378,13 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   function openSheet(html) {
+    inkCleanup();
     $('#sheetBody').innerHTML = html;
     $('#sheetWrap').classList.add('on');
     $('#sheetWrap').setAttribute('aria-hidden', 'false');
   }
   function closeSheet() {
+    inkCleanup();
     $('#sheetWrap').classList.remove('on');
     $('#sheetWrap').setAttribute('aria-hidden', 'true');
     state.currentId = null;
@@ -2933,7 +2970,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     openSheet(`
       <div class="sheet-head">
         <div class="t">${esc(q.module)} · ${esc(q.question_type)}${setLabel}</div>
-        <div class="head-right"><span class="progress">${session.pos + 1}/${session.queue.length}</span><button class="x" data-close>✕</button></div>
+        <div class="head-right">${IS_IOS ? '<button class="ink-toggle" id="btnInk" type="button">手写</button>' : ''}<span class="progress">${session.pos + 1}/${session.queue.length}</span><button class="x" data-close>✕</button></div>
       </div>
       <div class="card">
         <div class="qimg" id="reviewImg"></div>
@@ -2943,8 +2980,194 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       </div>
       <div id="fb">${canPick ? '' : '<button class="btn block ghost" id="btnShowAns">看答案</button>'}</div>
       <div class="hint" id="reviewTip" style="text-align:center">${canPick ? '选一个答案，立刻判对错' : '本题没有录选项，看答案后自评'}</div>
+      ${IS_IOS ? '<canvas id="inkCanvas" class="ink-canvas" aria-hidden="true"></canvas>' : ''}
     `);
     loadQImage(q, '#reviewImg');
+    if (IS_IOS) setupInk();
+  }
+
+  /* ---------- iOS 二刷手写层：在题目原图 / 选项上直接写，写完切回点选 ---------- */
+  const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const ink = {
+    canvas: null, ctx: null, active: false, pid: null, sawPen: false, lastPenAt: 0,
+    strokes: [], cur: null, w: 0, h: 0, dpr: 1, ro: null, boundBar: false
+  };
+  const INK_COLOR = '#2457d6';
+
+  function inkCleanup() {
+    if (ink.ro) { try { ink.ro.disconnect(); } catch (e) { /* ignore */ } ink.ro = null; }
+    ink.canvas = null; ink.ctx = null; ink.active = false; ink.pid = null;
+    ink.cur = null; ink.strokes = []; ink.w = 0; ink.h = 0; ink.sawPen = false;
+    const bar = $('#inkBar'); if (bar) bar.hidden = true;
+  }
+
+  function inkWidth(p) {
+    const v = p == null ? 0.5 : Math.max(0, Math.min(1, p));
+    return 1.4 + 3.0 * v;
+  }
+
+  function inkDot(ctx, pt) {
+    const w = inkWidth(pt.p);
+    ctx.fillStyle = INK_COLOR;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, w / 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function inkSeg(ctx, a, b) {
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = inkWidth((a.p + b.p) / 2);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+
+  function inkDrawStroke(ctx, stroke) {
+    const pts = stroke.pts;
+    if (!pts.length) return;
+    if (pts.length === 1) { inkDot(ctx, pts[0]); return; }
+    for (let i = 1; i < pts.length; i++) inkSeg(ctx, pts[i - 1], pts[i]);
+  }
+
+  function inkRedraw() {
+    if (!ink.ctx || !ink.canvas) return;
+    const ctx = ink.ctx;
+    ctx.save();
+    ctx.setTransform(ink.dpr, 0, 0, ink.dpr, 0, 0);
+    ctx.clearRect(0, 0, ink.w, ink.h);
+    for (const st of ink.strokes) inkDrawStroke(ctx, st);
+    ctx.restore();
+  }
+
+  function inkResize() {
+    const cv = ink.canvas;
+    if (!cv) return;
+    const sheet = $('#sheet');
+    if (!sheet) return;
+    const w = Math.max(1, sheet.clientWidth);
+    const h = Math.max(1, sheet.scrollHeight);
+    if (w === ink.w && h === ink.h) return;
+    const oldW = ink.w;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    ink.w = w; ink.h = h; ink.dpr = dpr;
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    cv.style.width = w + 'px';
+    cv.style.height = h + 'px';
+    ink.ctx = cv.getContext('2d');
+    ink.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 宽度变化（横竖屏切换）时按比例保持笔迹位置
+    if (oldW && oldW !== w) {
+      const k = w / oldW;
+      ink.strokes.forEach((st) => st.pts.forEach((pt) => { pt.x *= k; }));
+    }
+    inkRedraw();
+  }
+
+  function inkPoint(e) {
+    const r = ink.canvas.getBoundingClientRect();
+    let p = 0.5;
+    if (e.pointerType === 'pen' && e.pressure > 0) p = e.pressure;
+    else if (e.pressure > 0 && e.pressure < 1) p = e.pressure;
+    return { x: e.clientX - r.left, y: e.clientY - r.top, p };
+  }
+
+  function inkBlockedTouch(e) {
+    if (e.pointerType !== 'touch') return false;
+    // 用过 Apple Pencil 后 2 秒内的手指/手掌触摸当作掌托忽略
+    return ink.sawPen && (performance.now() - ink.lastPenAt) < 2000;
+  }
+
+  function inkDown(e) {
+    if (!ink.active || !ink.canvas) return;
+    if (ink.pid !== null) return;
+    if (inkBlockedTouch(e)) return;
+    if (e.pointerType === 'pen') { ink.sawPen = true; ink.lastPenAt = performance.now(); }
+    e.preventDefault();
+    ink.pid = e.pointerId;
+    try { ink.canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    const pt = inkPoint(e);
+    ink.cur = { pts: [pt] };
+    ink.strokes.push(ink.cur);
+    inkDot(ink.ctx, pt);
+  }
+
+  function inkMove(e) {
+    if (!ink.active || !ink.canvas || e.pointerId !== ink.pid || !ink.cur) return;
+    if (e.pointerType === 'pen') { ink.sawPen = true; ink.lastPenAt = performance.now(); }
+    if (inkBlockedTouch(e)) return;
+    e.preventDefault();
+    const evs = (e.getCoalescedEvents ? e.getCoalescedEvents() : null);
+    const list = (evs && evs.length) ? evs : [e];
+    for (const ev of list) {
+      const pt = inkPoint(ev);
+      const prev = ink.cur.pts[ink.cur.pts.length - 1];
+      if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 0.6) continue;
+      ink.cur.pts.push(pt);
+      if (prev) inkSeg(ink.ctx, prev, pt);
+    }
+  }
+
+  function inkUp(e) {
+    if (!ink.canvas || e.pointerId !== ink.pid) return;
+    ink.pid = null; ink.cur = null;
+    try { ink.canvas.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  }
+
+  function setInkActive(on) {
+    const cv = ink.canvas;
+    if (!cv) return;
+    ink.active = !!on;
+    ink.pid = null; ink.cur = null;
+    cv.classList.toggle('on', ink.active);
+    const bar = $('#inkBar'); if (bar) bar.hidden = !ink.active;
+    const b = $('#btnInk');
+    if (b) { b.classList.toggle('on', ink.active); b.textContent = ink.active ? '手写中' : '手写'; }
+    if (ink.active) {
+      ink.sawPen = false;
+      inkResize();
+      cv.classList.add('on');
+    } else {
+      cv.classList.remove('on');
+    }
+  }
+
+  function setupInk() {
+    const cv = $('#inkCanvas');
+    if (!cv) return;
+    ink.canvas = cv; ink.ctx = cv.getContext('2d');
+    ink.active = false; ink.pid = null; ink.cur = null; ink.strokes = []; ink.w = 0; ink.h = 0; ink.sawPen = false;
+    const btn = $('#btnInk');
+    if (btn) btn.addEventListener('click', () => setInkActive(!ink.active));
+    cv.addEventListener('pointerdown', inkDown);
+    cv.addEventListener('pointermove', inkMove);
+    cv.addEventListener('pointerup', inkUp);
+    cv.addEventListener('pointercancel', inkUp);
+    cv.addEventListener('pointerleave', inkUp);
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    if (!ink.boundBar) {
+      ink.boundBar = true;
+      $('#inkUndo').addEventListener('click', () => {
+        if (!ink.strokes.length) return;
+        ink.strokes.pop(); inkRedraw();
+      });
+      $('#inkClear').addEventListener('click', () => { ink.strokes = []; inkRedraw(); });
+      $('#inkDone').addEventListener('click', () => setInkActive(false));
+    }
+    requestAnimationFrame(() => {
+      if (ink.canvas !== cv) return;
+      inkResize();
+      if (window.ResizeObserver) {
+        if (ink.ro) { try { ink.ro.disconnect(); } catch (e) { /* ignore */ } }
+        ink.ro = new ResizeObserver(() => { if (ink.canvas === cv) inkResize(); });
+        const body = $('#sheetBody');
+        if (body) ink.ro.observe(body);
+      }
+    });
   }
 
   const answerKey = (v) => String(v == null ? '' : v).trim().toUpperCase().replace(/[^A-D]/g, '');
