@@ -2556,20 +2556,22 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     return Array.from(new Set(list.map((x) => String(x || '').trim()).filter(Boolean)));
   }
 
-  // 导出时原图必带的题目：资料分析、图推（判断推理里的图形推理/空间重构/立体拼合等）
-  function isImgRequiredQ(q) {
-    if (!q) return false;
+  // 每道题归属的「导出图片模块」：资料分析、图推（从判断推理里单列）、其余按 module
+  function imgModOfQ(q) {
+    if (!q) return '';
     const mod = String(q.module || '').trim();
     const ty = String(q.question_type || '').trim();
-    if (mod === '资料分析' || /资料分析/.test(mod)) return true;
-    if (/图形|图推|空间重构|立体拼合|截面|三视图|展开图|六面体|折纸盒|平面拼合|立体图形/.test(mod + ' ' + ty)) return true;
-    return false;
+    if (mod === '资料分析' || /资料分析/.test(mod)) return '资料分析';
+    if (/图形|图推|空间重构|立体拼合|截面|三视图|展开图|六面体|折纸盒|平面拼合|立体图形/.test(mod + ' ' + ty)) return '图推';
+    return mod || '未分类';
   }
+  const EXPORT_IMG_MODS = ['言语理解', '数量关系', '判断推理', '资料分析', '常识判断', '政治理论', '图推'];
 
-  // withImages: 'key'=只带资料分析/图推；true/'all'=全部带图；false=都不带
+  // withImages: Set=勾选的模块；'key'=默认资料分析+图推；true/'all'=全部带图；false=都不带
   function groupNeedsImage(list, withImages) {
     if (!withImages) return false;
-    if (withImages === 'key') return (list || []).some(isImgRequiredQ);
+    if (withImages === 'key') withImages = new Set(['资料分析', '图推']);
+    if (withImages instanceof Set) return (list || []).some((q) => withImages.has(imgModOfQ(q)));
     return true;
   }
 
@@ -4555,7 +4557,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     if (!list.length) { toast('错题本还是空的'); return; }
     const pages = new Set(list.flatMap((q) => (q.page_keys && q.page_keys.length) ? q.page_keys : [q.page_key || q.id])).size;
     let withExp = true;
-    let withImages = 'key';
+    let withImages = new Set(['资料分析', '图推']);
     openSheet(`
       <div class="sheet-head"><div class="t">导出错题本</div><button class="x" data-close>✕</button></div>
       <div class="card tight">
@@ -4563,10 +4565,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         <div class="field" style="margin-top:12px"><label>解析</label>
           <div class="seg" id="expSeg"><button data-exp="1" class="on">含解析</button><button data-exp="0">不含解析</button></div>
         </div>
-        <div class="field" style="margin-top:12px"><label>题目图片</label>
-          <div class="seg" id="expImgSeg"><button data-img="key" class="on">仅资料分析/图推</button><button data-img="all">全部带图</button></div>
+        <div class="field" style="margin-top:12px"><label>带原图的模块（可多选）</label>
+          <div class="seg wide" id="expImgSeg">${EXPORT_IMG_MODS.map((m) => `<button type="button" data-mod="${m}" class="${m === '资料分析' || m === '图推' ? 'on' : ''}" style="padding:7px 8px;font-size:12px">${m}</button>`).join('')}</div>
         </div>
-        <div class="hint" style="margin-top:8px">资料分析、图推的原图一定保留；其他模块默认不带图，需要时切到「全部带图」。</div>
+        <div class="hint" style="margin-top:8px">默认勾选资料分析、图推；其他模块按需点选，不选的模块导出时不带原图。</div>
         <div class="hint" style="margin-top:10px">PDF / Word 会直接生成文件；生成后点「分享 / 存储到文件」保存。不含解析时，答案统一放最后一页。</div>
         <button class="btn block primary" id="expPdf" style="margin-top:12px">导出 PDF（.pdf）</button>
         <button class="btn block ghost" id="expDocx" style="margin-top:8px">导出 Word（.docx）</button>
@@ -4582,8 +4584,9 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     });
     $$('#expImgSeg button').forEach((b) => {
       b.addEventListener('click', () => {
-        withImages = b.dataset.img;
-        $$('#expImgSeg button').forEach((x) => x.classList.toggle('on', x === b));
+        const m = b.dataset.mod;
+        if (withImages.has(m)) withImages.delete(m); else withImages.add(m);
+        b.classList.toggle('on', withImages.has(m));
       });
     });
     async function runExport(kind) {
@@ -5353,7 +5356,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     const pages = new Set(due.flatMap((q) => (q.page_keys && q.page_keys.length) ? q.page_keys : (q.page_key ? [q.page_key] : []))).size;
     let fmt = 'pdf';
     let withExp = true;
-    let withImages = 'key';
+    let withImages = new Set(['资料分析', '图推']);
     openSheet(`
       <div class="sheet-head"><div class="t">导出今日错题</div><button class="x" data-close>✕</button></div>
       <div class="card tight">
@@ -5364,10 +5367,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         <div class="field" style="margin-top:12px"><label>内容</label>
           <div class="seg" id="teSeg"><button data-exp="1" class="on">含解析</button><button data-exp="0">不含解析</button></div>
         </div>
-        <div class="field" style="margin-top:12px"><label>题目图片</label>
-          <div class="seg" id="tImgSeg"><button data-img="key" class="on">仅资料分析/图推</button><button data-img="all">全部带图</button></div>
+        <div class="field" style="margin-top:12px"><label>带原图的模块（可多选）</label>
+          <div class="seg wide" id="tImgSeg">${EXPORT_IMG_MODS.map((m) => `<button type="button" data-mod="${m}" class="${m === '资料分析' || m === '图推' ? 'on' : ''}" style="padding:7px 8px;font-size:12px">${m}</button>`).join('')}</div>
         </div>
-        <div class="hint" style="margin-top:8px">资料分析、图推的原图一定保留；其他模块默认不带图，需要时切到「全部带图」。</div>
+        <div class="hint" style="margin-top:8px">默认勾选资料分析、图推；其他模块按需点选，不选的模块导出时不带原图。</div>
         <div class="hint" id="tHint" style="margin-top:10px">PDF / Word 都会直接生成文件；生成后点「分享 / 存储到文件」，就能保存到平板或发到微信。</div>
         <button class="btn block primary" id="tGo" style="margin-top:12px">生成 PDF（.pdf）</button>
       </div>
@@ -5385,8 +5388,9 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       $$('#teSeg button').forEach((x) => x.classList.toggle('on', x === b));
     }));
     $$('#tImgSeg button').forEach((b) => b.addEventListener('click', () => {
-      withImages = b.dataset.img;
-      $$('#tImgSeg button').forEach((x) => x.classList.toggle('on', x === b));
+      const m = b.dataset.mod;
+      if (withImages.has(m)) withImages.delete(m); else withImages.add(m);
+      b.classList.toggle('on', withImages.has(m));
     }));
     $('#tGo').addEventListener('click', async () => {
       const list = L.dueList(state.idx.questions, state.today);

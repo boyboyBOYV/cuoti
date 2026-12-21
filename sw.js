@@ -1,5 +1,5 @@
-/* 错题本 Service Worker · cuoti-2026-12-21-export-img */
-const CACHE = 'cuoti-2026-12-21-export-img';
+/* 错题本 Service Worker · cuoti-2026-12-21-export-mods */
+const CACHE = 'cuoti-2026-12-21-export-mods';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', (e) => {
