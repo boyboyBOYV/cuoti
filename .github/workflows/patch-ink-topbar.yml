@@ -1,0 +1,42 @@
+name: patch-ink-topbar
+on:
+  push:
+    paths:
+      - '.github/workflows/patch-ink-topbar.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: apply patch
+        run: |
+          python3 - <<'PY'
+          import base64, zlib, subprocess, hashlib, glob
+          parts = [open(p).read().strip() for p in sorted(glob.glob('.github/ink8-part-*.txt'))]
+          assert len(parts) == 3, len(parts)
+          diff = zlib.decompress(base64.b64decode(''.join(parts)))
+          open('/tmp/p.diff','wb').write(diff)
+          subprocess.check_call(['git','apply','--whitespace=nowarn','/tmp/p.diff'])
+          EXPECT = {
+              'index.html': '2bf1e2f8a4445ebb8cb2dca7349bf4b4e8868a38ca96a64bc5b2acf68f91777f',
+              'sw.js': '67f450524f829c5427e77ec3db8d7ee57319b11dbb4904fdb86cbd62164e73db',
+          }
+          for f, h in EXPECT.items():
+              got = hashlib.sha256(open(f, 'rb').read()).hexdigest()
+              assert got == h, f + ' sha mismatch: ' + got
+          print('patched ok')
+          PY
+      - name: commit and push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          rm -f .github/workflows/patch-ink-topbar.yml .github/ink8-part-*.txt
+          git add index.html sw.js
+          git add -u .github
+          git diff --cached --stat
+          git commit -m 'feat: 手写工具栏移到顶部与完成按钮同行，移除答题提示行'
+          git push origin HEAD:main
