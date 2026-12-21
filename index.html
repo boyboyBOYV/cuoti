@@ -395,7 +395,7 @@ a { color: var(--blue); text-decoration: none; }
   top: 0; bottom: auto; height: 100vh; height: 100dvh; max-height: none;
   width: 100vw; max-width: 100vw;
   border-radius: 0;
-  padding: 0 16px calc(148px + env(safe-area-inset-bottom));
+  padding: 0 16px calc(30px + env(safe-area-inset-bottom));
   overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
   background-color: #fff;
   background-image: radial-gradient(circle, rgba(122, 142, 174, .30) 1px, transparent 1.2px);
@@ -411,16 +411,29 @@ a { color: var(--blue); text-decoration: none; }
 .sheet-wrap.ink-full .grabber { display: none; }
 .sheet-wrap.ink-full .sheet-head {
   position: sticky; top: 0; z-index: 9;
-  margin: 0 -16px 14px; padding: calc(11px + env(safe-area-inset-top)) 16px 11px;
+  margin: 0 -16px 14px; padding: calc(6px + env(safe-area-inset-top)) 16px 6px;
+  display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;
   background: rgba(255, 255, 255, .86);
   -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
   border-bottom: .5px solid rgba(60, 60, 67, .12);
 }
 .sheet-wrap.ink-full .sheet-head .t {
   font-size: 17px; font-weight: 700; letter-spacing: -.01em;
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px;
+  flex: 1 1 0; min-width: 0; order: 1;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 0;
 }
+.sheet-wrap.ink-full .sheet-head .head-right { flex: none; order: 3; }
 .sheet-wrap.ink-full .sheet-head .x { display: none; }
+/* 手写工具栏放进顶部标题行，与「完成」蓝色按钮同一行 */
+.sheet-wrap.ink-full .sheet-head .ink-dock {
+  position: relative; left: auto; bottom: auto; transform: none;
+  order: 2; flex: 0 0 auto; max-width: none; z-index: auto; animation: none;
+}
+.sheet-wrap.ink-full .sheet-head .ink-eraser-menu {
+  bottom: auto; top: calc(100% + 10px);
+  animation: inkMenuDownIn .16s cubic-bezier(.2, .8, .2, 1);
+}
+@keyframes inkMenuDownIn { from { opacity: 0; transform: translate(-50%, -6px) scale(.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
 .sheet-wrap.ink-full #sheetBody .card {
   max-width: var(--ink-col-w, 728px); margin-left: auto; margin-right: auto;
   background: transparent; border-color: transparent;
@@ -506,7 +519,7 @@ a { color: var(--blue); text-decoration: none; }
 .ink-act-btn.danger { color: #BE4A52; }
 
 .ink-hint {
-  position: fixed; left: 50%; bottom: calc(82px + env(safe-area-inset-bottom));
+  position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom));
   transform: translate(-50%, 4px); z-index: 55;
   padding: 6px 13px; border-radius: 999px;
   background: rgba(28, 28, 30, .78); color: #fff;
@@ -518,7 +531,7 @@ a { color: var(--blue); text-decoration: none; }
 .ink-hint[hidden] { display: none; }
 
 .ink-selbar {
-  position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom));
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom));
   transform: translateX(-50%); z-index: 56;
   display: flex; align-items: center; gap: 6px;
   padding: 6px 8px 6px 14px; border-radius: 999px; white-space: nowrap;
@@ -533,7 +546,7 @@ a { color: var(--blue); text-decoration: none; }
 .ink-selbar .del { background: #FF3B30; color: #fff; box-shadow: 0 3px 10px rgba(255, 59, 48, .25); }
 .ink-selbar button:active { transform: scale(.95); }
 
-body.ink-full-on .toast { bottom: calc(154px + env(safe-area-inset-bottom)); }
+body.ink-full-on .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
 
 @media (max-width: 620px) {
   .ink-dock { bottom: calc(8px + env(safe-area-inset-bottom)); }
@@ -550,9 +563,16 @@ body.ink-full-on .toast { bottom: calc(154px + env(safe-area-inset-bottom)); }
   .ink-tool-btn { width: 42px; height: 42px; }
   .ink-act-btn { width: 42px; height: 42px; }
   .ink-size-btn { height: 40px; }
-  .ink-hint { bottom: calc(128px + env(safe-area-inset-bottom)); }
-  .ink-selbar { bottom: calc(128px + env(safe-area-inset-bottom)); }
-  body.ink-full-on .toast { bottom: calc(192px + env(safe-area-inset-bottom)); }
+  .ink-hint { bottom: calc(24px + env(safe-area-inset-bottom)); }
+  .ink-selbar { bottom: calc(26px + env(safe-area-inset-bottom)); }
+  body.ink-full-on .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 960px) {
+  .sheet-wrap.ink-full .sheet-head { flex-wrap: wrap; row-gap: 6px; }
+  .sheet-wrap.ink-full .sheet-head .head-right { order: 2; }
+  .sheet-wrap.ink-full .sheet-head .ink-dock {
+    order: 3; flex: 0 0 100%; display: flex; justify-content: center;
+  }
 }
 @media (max-width: 370px) {
   .ink-tool-btn { width: 39px; }
@@ -1198,7 +1218,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
-          <div class="k">版本</div><div id="appVer">v1.2.2</div>
+          <div class="k">版本</div><div id="appVer">v1.2.3</div>
           <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
@@ -3206,7 +3226,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
         ${canPick ? `<div class="exam-opts">${keys.map((k) => `<button class="exam-opt" data-pick="${esc(k)}"><span class="letter">${esc(k)}</span><span class="txt">${esc(q.options[k])}</span></button>`).join('')}</div>` : ''}
       </div>
       <div id="fb">${canPick ? '' : '<button class="btn block ghost" id="btnShowAns">看答案</button>'}</div>
-      <div class="hint" id="reviewTip" style="text-align:center">${canPick ? '选一个答案，立刻判对错' : '本题没有录选项，看答案后自评'}</div>
+      ${IS_IOS ? '' : `<div class="hint" id="reviewTip" style="text-align:center">${canPick ? '选一个答案，立刻判对错' : '本题没有录选项，看答案后自评'}</div>`}
       ${IS_IOS ? '<canvas id="inkCanvas" class="ink-canvas" aria-hidden="true"></canvas>' : ''}
     `);
     loadQImage(q, '#reviewImg');
@@ -3275,6 +3295,15 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const m = $('#inkEraserMenu');
     if (m) m.hidden = true;
   }
+  function inkMountDock(inHead) {
+    const dock = $('#inkDock');
+    if (!dock) return;
+    const head = inHead ? $('#sheetBody .sheet-head') : null;
+    const host = head || $('#sheetWrap');
+    if (!host) return;
+    if (dock.parentElement !== host) host.appendChild(dock);
+    dock.classList.toggle('in-head', !!head);
+  }
 
   function inkCleanup() {
     if (ink.ro) { try { ink.ro.disconnect(); } catch (e) { /* ignore */ } ink.ro = null; }
@@ -3283,6 +3312,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (wrap) { wrap.classList.remove('ink-full', 'ink-light'); wrap.style.removeProperty('--ink-col-w'); }
     document.body.classList.remove('ink-full-on');
     const dock = $('#inkDock'); if (dock) dock.hidden = true;
+    inkMountDock(false);
     inkCloseEraserMenu();
     const hint = $('#inkHint'); if (hint) { hint.hidden = true; hint.classList.remove('show'); }
     const sel = $('#inkSelBar'); if (sel) sel.hidden = true;
@@ -3795,7 +3825,9 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       document.body.classList.add('ink-full-on');
       sheet.scrollTop = 0;
       cv.classList.add('on', 'pass');
+      inkMountDock(true);
     } else {
+      inkMountDock(false);
       wrap.classList.remove('ink-full');
       wrap.style.removeProperty('--ink-col-w');
       ink.active = false;
