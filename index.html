@@ -377,17 +377,25 @@ a { color: var(--blue); text-decoration: none; }
 }
 .ink-canvas {
   position: absolute; left: 0; top: 0; z-index: 4;
-  touch-action: pan-y; pointer-events: none; -webkit-user-select: none; user-select: none;
+  touch-action: none; pointer-events: none; -webkit-user-select: none; user-select: none;
   -webkit-touch-callout: none;
 }
 .ink-canvas.on { pointer-events: auto; cursor: crosshair; }
 .ink-canvas.on.pass { pointer-events: none; cursor: default; }
-/* 纸面里的可点控件浮在画布上方：笔工具下也能用手指直接点选项/下一题 */
-.sheet-wrap.ink-full #sheetBody .exam-opt,
-.sheet-wrap.ink-full #fb button,
-.sheet-wrap.ink-full #fb summary {
-  position: relative; z-index: 6;
+/* 退出全屏手写：顶部红色小叉 */
+.sheet-head .ink-exit {
+  display: none; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  background: rgba(255, 59, 48, .12); color: #FF3B30;
+  font-size: 13px; font-weight: 700; line-height: 1;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .12s ease, background .12s ease;
 }
+.sheet-head .ink-exit:active { transform: scale(.92); background: rgba(255, 59, 48, .2); }
+.sheet-wrap.ink-full .sheet-head .ink-exit { display: inline-flex; }
+/* 全屏手写时用顶部「下一题」，隐藏答完后的底部按钮 */
+.sheet-wrap.ink-full #fb #btnNext,
+.sheet-wrap.ink-full #fb .next-hint { display: none; }
 
 /* 全屏演算模式：纸面宽度与答题弹层保持一致，笔迹按题卡坐标锚定 */
 .sheet-wrap.ink-full .scrim { background: #E9EEF6; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
@@ -424,7 +432,7 @@ a { color: var(--blue); text-decoration: none; }
 }
 .sheet-wrap.ink-full .sheet-head .head-right { flex: none; order: 3; }
 .sheet-wrap.ink-full .sheet-head .x { display: none; }
-/* 手写工具栏放进顶部标题行，与「完成」蓝色按钮同一行 */
+/* 手写工具栏放进顶部标题行，与「下一题」蓝色按钮同一行 */
 .sheet-wrap.ink-full .sheet-head .ink-dock {
   position: relative; left: auto; bottom: auto; transform: none;
   order: 2; flex: 0 0 auto; max-width: none; z-index: auto; animation: none;
@@ -434,8 +442,11 @@ a { color: var(--blue); text-decoration: none; }
   animation: inkMenuDownIn .16s cubic-bezier(.2, .8, .2, 1);
 }
 @keyframes inkMenuDownIn { from { opacity: 0; transform: translate(-50%, -6px) scale(.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
-.sheet-wrap.ink-full #sheetBody .card {
+.sheet-wrap.ink-full #sheetBody .card,
+.sheet-wrap.ink-full #fb {
   max-width: var(--ink-col-w, 728px); margin-left: auto; margin-right: auto;
+}
+.sheet-wrap.ink-full #sheetBody .card {
   background: transparent; border-color: transparent;
 }
 
@@ -911,6 +922,27 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 .qimg { margin: 10px 0 12px; }
 .qimg:empty { display: none; }
 .qimg img { display: block; width: 100%; border-radius: 12px; border: .5px solid #e5e5ea; background: #fff; }
+/* 手写答题页：原图默认折起，点一下展开，再点收起 */
+.qimg.qimg-fold { margin: 8px 0 12px; }
+.qimg-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px;
+  padding: 9px 12px; border: .5px solid rgba(60, 60, 67, .16); border-radius: 12px;
+  background: rgba(255, 255, 255, .58); color: #26344D; text-align: left;
+  -webkit-tap-highlight-color: transparent; transition: background .14s ease, transform .12s ease;
+}
+.qimg-toggle:active { background: rgba(255, 255, 255, .86); transform: scale(.995); }
+.qimg-toggle .qimg-ico { width: 18px; height: 18px; flex: none; color: #5B6980; }
+.qimg-toggle .qimg-title { font-size: 13.5px; font-weight: 650; letter-spacing: -.01em; }
+.qimg-toggle .qimg-count {
+  font-size: 11.5px; font-weight: 500; color: #69758A;
+  background: rgba(118, 118, 128, .12); border-radius: 999px; padding: 1px 7px;
+}
+.qimg-toggle .qimg-action { margin-left: auto; font-size: 12.5px; font-weight: 500; color: var(--blue); }
+.qimg-toggle .qimg-chev { width: 15px; height: 15px; flex: none; color: #8E8E93; transition: transform .2s ease; }
+.qimg-fold.open .qimg-chev { transform: rotate(180deg); }
+.qimg-body { margin-top: 8px; }
+.qimg-body[hidden] { display: none; }
+.qimg-body img + img { margin-top: 8px; }
 
 /* 材料区与题干区分 */
 #fMaterial { font-size: 13px; line-height: 1.5; background: var(--fill-weak, #f7f7fa); }
@@ -1218,7 +1250,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
-          <div class="k">版本</div><div id="appVer">v1.2.3</div>
+          <div class="k">版本</div><div id="appVer">v1.2.4</div>
           <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
@@ -3217,7 +3249,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     openSheet(`
       <div class="sheet-head">
         <div class="t">${esc(q.module)} · ${esc(q.question_type)}${setLabel}</div>
-        <div class="head-right">${IS_IOS ? '<button class="ink-toggle" id="btnInk" type="button"></button>' : ''}<span class="progress">${session.pos + 1}/${session.queue.length}</span><button class="x" data-close>✕</button></div>
+        <div class="head-right">${IS_IOS ? '<button class="ink-exit" id="btnInkExit" type="button" aria-label="退出手写">✕</button>' : ''}<span class="progress">${session.pos + 1}/${session.queue.length}</span>${IS_IOS ? '<button class="ink-toggle" id="btnInk" type="button"></button>' : ''}<button class="x" data-close>✕</button></div>
       </div>
       <div class="card">
         <div class="qimg" id="reviewImg"></div>
@@ -3229,7 +3261,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       ${IS_IOS ? '' : `<div class="hint" id="reviewTip" style="text-align:center">${canPick ? '选一个答案，立刻判对错' : '本题没有录选项，看答案后自评'}</div>`}
       ${IS_IOS ? '<canvas id="inkCanvas" class="ink-canvas" aria-hidden="true"></canvas>' : ''}
     `);
-    loadQImage(q, '#reviewImg');
+    loadQImage(q, '#reviewImg', IS_IOS);
     if (IS_IOS) setupInk();
     if (IS_IOS) setInkActive(true);
   }
@@ -3240,10 +3272,10 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   const INK_COLORS = ['#17253E', '#215CE8', '#DC3C4A'];
   const INK_SIZES = [2.2, 3.4, 5.0];
   const INK_ERASERS = [14, 26, 42];
-  const INK_TIPS = { hand: '单指滑动浏览，可直接点选项作答', pen: '', eraser: '在笔迹上滑动擦除', lasso: '圈出要删除的笔迹' };
+  const INK_TIPS = { hand: '单指滑动浏览，轻点选项作答', pen: '', eraser: '在笔迹上滑动擦除', lasso: '圈出要删除的笔迹' };
   const INK_SVG = {
     pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l4.2-1.1L20 7.1a2.1 2.1 0 0 0-3-3L4.1 16.8 3 21Z"/><path d="M14.5 5.5l4 4"/></svg>',
-    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>'
+    next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg>'
   };
   const inkPrefs = { color: '#17253E', slot: 1, eraserSlot: 1, eraserMode: 'normal', paper: 'white', ver: 2 };
   let inkPrefsOld = false;
@@ -3288,12 +3320,19 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     canvas: null, ctx: null, active: false, tool: 'hand', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
     strokes: [], cur: null, lasso: null, sel: null, drag: null,
     undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
+    touch: null, momentumRaf: 0, hintText: '', hintTimer: null,
     w: 0, h: 0, dpr: 1, ox: 0, oy: 0, ro: null, bound: false, onResize: null
   };
 
   function inkCloseEraserMenu() {
     const m = $('#inkEraserMenu');
     if (m) m.hidden = true;
+  }
+  function inkHideHint() {
+    if (ink.hintTimer) { clearTimeout(ink.hintTimer); ink.hintTimer = null; }
+    ink.hintText = '';
+    const hint = $('#inkHint');
+    if (hint) { hint.classList.remove('show'); hint.hidden = true; }
   }
   function inkMountDock(inHead) {
     const dock = $('#inkDock');
@@ -3306,6 +3345,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   function inkCleanup() {
+    inkStopMomentum();
     if (ink.ro) { try { ink.ro.disconnect(); } catch (e) { /* ignore */ } ink.ro = null; }
     if (ink.onResize) { window.removeEventListener('resize', ink.onResize); ink.onResize = null; }
     const wrap = $('#sheetWrap');
@@ -3314,12 +3354,13 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const dock = $('#inkDock'); if (dock) dock.hidden = true;
     inkMountDock(false);
     inkCloseEraserMenu();
-    const hint = $('#inkHint'); if (hint) { hint.hidden = true; hint.classList.remove('show'); }
+    inkHideHint();
     const sel = $('#inkSelBar'); if (sel) sel.hidden = true;
     Object.assign(ink, {
       canvas: null, ctx: null, active: false, tool: 'hand', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
       strokes: [], cur: null, lasso: null, sel: null, drag: null,
       undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
+      touch: null, momentumRaf: 0, hintText: '', hintTimer: null,
       w: 0, h: 0, dpr: 1, ox: 0, oy: 0
     });
   }
@@ -3398,6 +3439,9 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const sheet = $('#sheet');
     if (!sheet) return;
     const w = Math.max(1, sheet.clientWidth);
+    // 先收起画布再量纸面高度，避免旧画布自身把 scrollHeight 撑大、内容折叠后缩不回去
+    const prevCssH = cv.style.height;
+    cv.style.height = '0px';
     const h = Math.max(1, sheet.scrollHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const oldOx = ink.ox, oldOy = ink.oy;
@@ -3408,6 +3452,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       cv.height = Math.round(h * dpr);
       cv.style.width = w + 'px';
       cv.style.height = h + 'px';
+    } else {
+      cv.style.height = prevCssH;
     }
     const card = $('#sheetBody .card');
     const vr = cv.getBoundingClientRect();
@@ -3428,6 +3474,37 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (e.pointerType === 'pen' && e.pressure > 0) p = e.pressure;
     else if (e.pressure > 0 && e.pressure < 1) p = e.pressure;
     return { x: e.clientX - r.left, y: e.clientY - r.top, p };
+  }
+
+  function inkStopMomentum() {
+    if (ink.momentumRaf) { cancelAnimationFrame(ink.momentumRaf); ink.momentumRaf = 0; }
+  }
+  function inkScrollPaper(dy) {
+    const sheet = $('#sheet');
+    if (!sheet) return false;
+    const before = sheet.scrollTop;
+    sheet.scrollTop = before + dy;
+    return sheet.scrollTop !== before;
+  }
+  function inkStartMomentum(vy) {
+    inkStopMomentum();
+    if (!ink.active || !ink.canvas) return;
+    let v = Math.max(-4200, Math.min(4200, vy));
+    let last = performance.now();
+    const step = (now) => {
+      ink.momentumRaf = 0;
+      const sheet = $('#sheet');
+      if (!ink.active || !ink.canvas || !sheet) return;
+      const dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      const before = sheet.scrollTop;
+      sheet.scrollTop = before + v * dt;
+      if (Math.abs(sheet.scrollTop - before) < 0.2) return;
+      v *= Math.pow(0.93, dt * 60);
+      if (Math.abs(v) < 20) return;
+      ink.momentumRaf = requestAnimationFrame(step);
+    };
+    ink.momentumRaf = requestAnimationFrame(step);
   }
 
   function inkBlockedTouch(e) {
@@ -3564,8 +3641,17 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   function inkDown(e) {
-    if (!ink.active || !ink.canvas || ink.tool === 'hand') return;
-    if (e.pointerType === 'touch') return; /* 手指不写字：交给纸面原生上下滑动 */
+    if (!ink.active || !ink.canvas) return;
+    if (e.pointerType === 'touch') {
+      /* 手指只负责滑纸：笔工具下由脚本滚动，不写字、不点选项 */
+      if (ink.touch) return;
+      e.preventDefault();
+      inkStopMomentum();
+      ink.touch = { id: e.pointerId, lastY: e.clientY, lastT: performance.now(), vy: 0, moved: false };
+      try { ink.canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      return;
+    }
+    if (ink.tool === 'hand') return;
     if (ink.pid !== null) return;
     if (e.pointerType === 'pen') { ink.sawPen = true; ink.penDown = true; ink.lastPenAt = performance.now(); }
     e.preventDefault();
@@ -3597,6 +3683,25 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   function inkMove(e) {
     if (!ink.active || !ink.canvas) return;
+    if (e.pointerType === 'touch') {
+      const t = ink.touch;
+      if (!t || e.pointerId !== t.id) return;
+      e.preventDefault();
+      const now = performance.now();
+      const dy = t.lastY - e.clientY;
+      const dt = Math.max(4, now - t.lastT);
+      if (dy) {
+        if (inkScrollPaper(dy)) {
+          t.moved = true;
+          const inst = dy / dt * 1000;
+          t.vy = t.vy * 0.72 + inst * 0.28;
+        } else {
+          t.vy = 0;
+        }
+      }
+      t.lastY = e.clientY; t.lastT = now;
+      return;
+    }
     if (ink.pid === null || e.pointerId !== ink.pid) return;
     if (e.pointerType === 'pen') ink.lastPenAt = performance.now();
     e.preventDefault();
@@ -3671,7 +3776,17 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   function inkUp(e) {
-    if (!ink.canvas || e.pointerId !== ink.pid) return;
+    if (!ink.canvas) return;
+    if (e.pointerType === 'touch') {
+      const t = ink.touch;
+      if (!t || e.pointerId !== t.id) return;
+      ink.touch = null;
+      try { ink.canvas.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      const idle = performance.now() - t.lastT;
+      if (e.type !== 'pointercancel' && t.moved && Math.abs(t.vy) > 90 && idle < 90) inkStartMomentum(t.vy);
+      return;
+    }
+    if (e.pointerId !== ink.pid) return;
     if (e.pointerType === 'pen') { ink.penDown = false; ink.lastPenAt = performance.now(); }
     ink.pid = null;
     try { ink.canvas.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -3775,8 +3890,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const btn = $('#btnInk');
     if (btn) {
       btn.classList.toggle('on', ink.active);
-      btn.innerHTML = ink.active ? INK_SVG.check + '完成' : INK_SVG.pen + '手写';
-      btn.setAttribute('aria-label', ink.active ? '完成手写，返回答题' : '进入全屏手写演算');
+      btn.innerHTML = ink.active ? INK_SVG.next + '下一题' : INK_SVG.pen + '手写';
+      btn.setAttribute('aria-label', ink.active ? '下一题' : '进入全屏手写演算');
     }
     const hasSel = !!(ink.sel && ink.sel.size);
     const selBar = $('#inkSelBar'), hint = $('#inkHint');
@@ -3790,8 +3905,25 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       if (ink.tool === 'eraser') {
         text = inkPrefs.eraserMode === 'stroke' ? '笔画橡皮擦：碰到整笔擦除 · 长按切换' : '普通橡皮擦：滑动局部擦除 · 长按切换';
       }
-      if (text) { hint.hidden = false; hint.textContent = text; hint.classList.add('show'); }
-      else { hint.classList.remove('show'); hint.hidden = true; }
+      if (ink.hintText !== text) {
+        ink.hintText = text;
+        if (ink.hintTimer) { clearTimeout(ink.hintTimer); ink.hintTimer = null; }
+        if (text) {
+          hint.textContent = text;
+          hint.hidden = false;
+          hint.classList.remove('show');
+          void hint.offsetWidth;
+          hint.classList.add('show');
+          ink.hintTimer = setTimeout(() => {
+            ink.hintTimer = null;
+            hint.classList.remove('show');
+            setTimeout(() => { if (!hint.classList.contains('show')) hint.hidden = true; }, 220);
+          }, 2200);
+        } else {
+          hint.classList.remove('show');
+          hint.hidden = true;
+        }
+      }
     }
   }
 
@@ -3813,6 +3945,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const wrap = $('#sheetWrap'), sheet = $('#sheet');
     if (!wrap || !sheet) return;
     inkCloseEraserMenu();
+    inkStopMomentum();
+    ink.touch = null;
     if (on) {
       inkApplyPaper();
       const card = $('#sheetBody .card');
@@ -3927,6 +4061,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     ink.gestureBefore = null; ink.gestureChanged = false; ink.lastErase = null;
     ink.w = 0; ink.h = 0; ink.dpr = 1; ink.ox = 0; ink.oy = 0;
     ink.sawPen = false; ink.penDown = false; ink.lastPenAt = 0;
+    ink.touch = null; ink.momentumRaf = 0; ink.hintText = ''; ink.hintTimer = null;
     const wrap = $('#sheetWrap');
     if (wrap) { wrap.classList.remove('ink-light', 'ink-full'); wrap.style.removeProperty('--ink-col-w'); }
     inkApplyPaper();
@@ -3934,11 +4069,19 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     inkCloseEraserMenu();
     if (!ink.bound) bindInkDock();
     const btn = $('#btnInk');
-    if (btn) btn.addEventListener('click', () => setInkActive(!ink.active));
+    if (btn) btn.addEventListener('click', () => {
+      if (ink.active) { nextQuestion(); return; }
+      setInkActive(true);
+    });
+    const exitBtn = $('#btnInkExit');
+    if (exitBtn) exitBtn.addEventListener('click', () => setInkActive(false));
     cv.addEventListener('pointerdown', inkDown);
     cv.addEventListener('pointermove', inkMove);
     cv.addEventListener('pointerup', inkUp);
     cv.addEventListener('pointercancel', inkUp);
+    cv.addEventListener('lostpointercapture', (e) => {
+      if (ink.touch && e.pointerId === ink.touch.id) ink.touch = null;
+    });
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     ink.onResize = () => { if (ink.canvas !== cv) return; if (ink.active) { const wrap = $('#sheetWrap'); if (wrap) wrap.style.setProperty('--ink-col-w', inkTargetColW() + 'px'); } inkResize(); };
     window.addEventListener('resize', ink.onResize);
@@ -4006,7 +4149,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
         ? `<details class="adv card tight"><summary>查看解析</summary>${explainBlock(q)}</details>`
         : `<div class="card ink-fb-exp">${explainBlock(q)}</div>`}
       <button class="btn block primary" id="btnNext">${last ? '完成本轮' : '下一题'}</button>
-      <div class="hint" style="text-align:center">${right ? '答对就过，间隔自动往后推' : '把解析过一遍，再进下一题'}</div>
+      <div class="hint next-hint" style="text-align:center">${right ? '答对就过，间隔自动往后推' : '把解析过一遍，再进下一题'}</div>
     `;
     if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); });
   }
@@ -4398,7 +4541,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-  async function loadQImage(q, sel) {
+  async function loadQImage(q, sel, fold) {
     const box = $(sel);
     if (!box || !q) return 0;
     const keys = (q.page_keys && q.page_keys.length) ? q.page_keys : [q.page_key || q.id];
@@ -4411,11 +4554,39 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
         html.push(`<img src="${url}" alt="题目原图" loading="lazy">`);
       } catch (e) { /* 图片缺失不影响文字 */ }
     }
-    if (html.length) box.innerHTML = html.join('');
+    box.classList.toggle('qimg-fold', !!(fold && html.length));
+    box.classList.remove('open');
+    if (html.length) {
+      if (fold) {
+        const picIco = '<svg class="qimg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 19.5"/></svg>';
+        const chev = '<svg class="qimg-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+        box.innerHTML = `<button type="button" class="qimg-toggle" aria-expanded="false">${picIco}<span class="qimg-title">题目原图</span>${html.length > 1 ? `<span class="qimg-count">${html.length} 张</span>` : ''}<span class="qimg-action">展开</span>${chev}</button><div class="qimg-body" hidden>${html.join('')}</div>`;
+      } else {
+        box.innerHTML = html.join('');
+      }
+    } else {
+      box.innerHTML = '';
+    }
     const card = box.parentElement;
     const mat = card && card.querySelector('.material-text[data-hide-with-image]');
     if (mat) mat.hidden = html.length > 0;
     return html.length;
+  }
+
+  function toggleQImg(btn) {
+    if (!btn) return;
+    if (ink.active && ink.tool !== 'hand') return;
+    const box = btn.closest('.qimg');
+    if (!box) return;
+    const body = box.querySelector('.qimg-body');
+    if (!body) return;
+    const open = body.hidden;
+    body.hidden = !open;
+    box.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    const act = btn.querySelector('.qimg-action');
+    if (act) act.textContent = open ? '收起' : '展开';
+    if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); });
   }
 
   function visionStatus(html) {
@@ -7000,13 +7171,25 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       const det = e.target.closest('[data-detail]');
       if (det) { openDetail(det.dataset.detail); return; }
 
+      const imgToggle = e.target.closest('.qimg-toggle');
+      if (imgToggle) { toggleQImg(imgToggle); return; }
+
       const opt = e.target.closest('.exam-opt');
-      if (opt) { pickAnswer(opt.dataset.pick); return; }
+      if (opt) {
+        if (ink.active && ink.tool !== 'hand') return;
+        pickAnswer(opt.dataset.pick); return;
+      }
 
       const self = e.target.closest('[data-self]');
-      if (self) { settle(self.dataset.self, ''); return; }
+      if (self) {
+        if (ink.active && ink.tool !== 'hand') return;
+        settle(self.dataset.self, ''); return;
+      }
 
-      if (e.target.id === 'btnShowAns') { showAnswerFallback(); return; }
+      if (e.target.id === 'btnShowAns') {
+        if (ink.active && ink.tool !== 'hand') return;
+        showAnswerFallback(); return;
+      }
       if (e.target.id === 'btnNext') { nextQuestion(); return; }
       if (e.target.id === 'btnBackToday') { closeSheet(); setTab('today'); return; }
 
