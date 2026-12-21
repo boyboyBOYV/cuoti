@@ -2556,6 +2556,23 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     return Array.from(new Set(list.map((x) => String(x || '').trim()).filter(Boolean)));
   }
 
+  // 导出时原图必带的题目：资料分析、图推（判断推理里的图形推理/空间重构/立体拼合等）
+  function isImgRequiredQ(q) {
+    if (!q) return false;
+    const mod = String(q.module || '').trim();
+    const ty = String(q.question_type || '').trim();
+    if (mod === '资料分析' || /资料分析/.test(mod)) return true;
+    if (/图形|图推|空间重构|立体拼合|截面|三视图|展开图|六面体|折纸盒|平面拼合|立体图形/.test(mod + ' ' + ty)) return true;
+    return false;
+  }
+
+  // withImages: 'key'=只带资料分析/图推；true/'all'=全部带图；false=都不带
+  function groupNeedsImage(list, withImages) {
+    if (!withImages) return false;
+    if (withImages === 'key') return (list || []).some(isImgRequiredQ);
+    return true;
+  }
+
   // 导出分组：同一 set_id 或共用同一张原图的题并成一组，保证题组共用的一组图只排一次
   function exportGroupsOf(qs) {
     const n = qs.length;
@@ -4538,7 +4555,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     if (!list.length) { toast('错题本还是空的'); return; }
     const pages = new Set(list.flatMap((q) => (q.page_keys && q.page_keys.length) ? q.page_keys : [q.page_key || q.id])).size;
     let withExp = true;
-    let withImages = true;
+    let withImages = 'key';
     openSheet(`
       <div class="sheet-head"><div class="t">导出错题本</div><button class="x" data-close>✕</button></div>
       <div class="card tight">
@@ -4546,9 +4563,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         <div class="field" style="margin-top:12px"><label>解析</label>
           <div class="seg" id="expSeg"><button data-exp="1" class="on">含解析</button><button data-exp="0">不含解析</button></div>
         </div>
-        <label class="tiny muted" style="display:flex;align-items:center;gap:8px;margin-top:10px">
-          <input type="checkbox" id="expImg" checked style="width:16px;height:16px;flex:none"> 带题目原图（按页面分组，方便重做）
-        </label>
+        <div class="field" style="margin-top:12px"><label>题目图片</label>
+          <div class="seg" id="expImgSeg"><button data-img="key" class="on">仅资料分析/图推</button><button data-img="all">全部带图</button></div>
+        </div>
+        <div class="hint" style="margin-top:8px">资料分析、图推的原图一定保留；其他模块默认不带图，需要时切到「全部带图」。</div>
         <div class="hint" style="margin-top:10px">PDF / Word 会直接生成文件；生成后点「分享 / 存储到文件」保存。不含解析时，答案统一放最后一页。</div>
         <button class="btn block primary" id="expPdf" style="margin-top:12px">导出 PDF（.pdf）</button>
         <button class="btn block ghost" id="expDocx" style="margin-top:8px">导出 Word（.docx）</button>
@@ -4562,7 +4580,12 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         $$('#expSeg button').forEach((x) => x.classList.toggle('on', x === b));
       });
     });
-    $('#expImg').addEventListener('change', (e) => { withImages = e.target.checked; });
+    $$('#expImgSeg button').forEach((b) => {
+      b.addEventListener('click', () => {
+        withImages = b.dataset.img;
+        $$('#expImgSeg button').forEach((x) => x.classList.toggle('on', x === b));
+      });
+    });
     async function runExport(kind) {
       const btn = kind === 'pdf' ? $('#expPdf') : $('#expDocx');
       const old = btn.textContent;
@@ -4616,7 +4639,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       const key = [];
       for (const list of groups) {
         let img = '';
-        if (withImages) {
+        if (groupNeedsImage(list, withImages)) {
           const keys = Array.from(new Set(list.flatMap(qPageKeys)));
           for (const key of keys) {
             if (exportedImageKeys.has(key)) continue;
@@ -4936,7 +4959,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     const key = [];
     for (const list of groups) {
       let imgLoaded = false;
-      if (withImages) {
+      if (groupNeedsImage(list, withImages)) {
         const keys = Array.from(new Set(list.flatMap(qPageKeys)));
         for (const pk of keys) {
           if (exportedImageKeys.has(pk)) continue;
@@ -5215,7 +5238,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
 
     for (const list of groups) {
       let imgLoaded = false;
-      if (withImages) {
+      if (groupNeedsImage(list, withImages)) {
         const keys = Array.from(new Set(list.flatMap(qPageKeys)));
         for (const pk of keys) {
           if (exportedImageKeys.has(pk)) continue;
@@ -5330,7 +5353,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     const pages = new Set(due.flatMap((q) => (q.page_keys && q.page_keys.length) ? q.page_keys : (q.page_key ? [q.page_key] : []))).size;
     let fmt = 'pdf';
     let withExp = true;
-    let withImages = true;
+    let withImages = 'key';
     openSheet(`
       <div class="sheet-head"><div class="t">导出今日错题</div><button class="x" data-close>✕</button></div>
       <div class="card tight">
@@ -5341,9 +5364,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         <div class="field" style="margin-top:12px"><label>内容</label>
           <div class="seg" id="teSeg"><button data-exp="1" class="on">含解析</button><button data-exp="0">不含解析</button></div>
         </div>
-        <label class="tiny muted" style="display:flex;align-items:center;gap:8px;margin-top:10px">
-          <input type="checkbox" id="tImg" checked style="width:16px;height:16px;flex:none"> 带题目原图（按页分组，可直接打印重做）
-        </label>
+        <div class="field" style="margin-top:12px"><label>题目图片</label>
+          <div class="seg" id="tImgSeg"><button data-img="key" class="on">仅资料分析/图推</button><button data-img="all">全部带图</button></div>
+        </div>
+        <div class="hint" style="margin-top:8px">资料分析、图推的原图一定保留；其他模块默认不带图，需要时切到「全部带图」。</div>
         <div class="hint" id="tHint" style="margin-top:10px">PDF / Word 都会直接生成文件；生成后点「分享 / 存储到文件」，就能保存到平板或发到微信。</div>
         <button class="btn block primary" id="tGo" style="margin-top:12px">生成 PDF（.pdf）</button>
       </div>
@@ -5360,7 +5384,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       withExp = b.dataset.exp === '1';
       $$('#teSeg button').forEach((x) => x.classList.toggle('on', x === b));
     }));
-    $('#tImg').addEventListener('change', (e) => { withImages = e.target.checked; });
+    $$('#tImgSeg button').forEach((b) => b.addEventListener('click', () => {
+      withImages = b.dataset.img;
+      $$('#tImgSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    }));
     $('#tGo').addEventListener('click', async () => {
       const list = L.dueList(state.idx.questions, state.today);
       if (!list.length) { closeSheet(); toast('今天没有到期错题'); return; }
