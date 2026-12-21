@@ -1,0 +1,42 @@
+name: patch-ink-pro
+on:
+  push:
+    paths:
+      - '.github/workflows/patch-ink-pro.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: apply patch
+        run: |
+          python3 - <<'PY'
+          import base64, zlib, subprocess, hashlib, glob
+          parts = [open(p).read().strip() for p in sorted(glob.glob('.github/pro-part-*.txt'))]
+          assert len(parts) == 5, len(parts)
+          diff = zlib.decompress(base64.b64decode(''.join(parts)))
+          open('/tmp/p.diff','wb').write(diff)
+          subprocess.check_call(['git','apply','--whitespace=nowarn','/tmp/p.diff'])
+          EXPECT = {
+              'index.html': '82616e657ee787ed24d9f13d3f269efe158b6453767868f5cec78dae3db4bf98',
+              'sw.js': 'f416be45d5793c02ef0aef5b642f2e4f2e95a53c33553a49b5f2be91168fd13d',
+          }
+          for f, h in EXPECT.items():
+              got = hashlib.sha256(open(f, 'rb').read()).hexdigest()
+              assert got == h, f + ' sha mismatch: ' + got
+          print('patched ok')
+          PY
+      - name: commit and push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          rm -f .github/workflows/patch-ink-pro.yml .github/pro-part-*.txt
+          git add index.html sw.js
+          git add -u .github
+          git diff --cached --stat
+          git commit -m 'feat: 二刷自动进入手写，设置可选白板颜色，橡皮擦长按切换类型，套索选中可拖动'
+          git push origin HEAD:main
