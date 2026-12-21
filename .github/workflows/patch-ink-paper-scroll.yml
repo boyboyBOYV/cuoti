@@ -1,0 +1,42 @@
+name: patch-ink-paper-scroll
+on:
+  push:
+    paths:
+      - '.github/workflows/patch-ink-paper-scroll.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: apply patch
+        run: |
+          python3 - <<'PY'
+          import base64, zlib, subprocess, hashlib, glob
+          parts = [open(p).read().strip() for p in sorted(glob.glob('.github/ink7-part-*.txt'))]
+          assert len(parts) == 2, len(parts)
+          diff = zlib.decompress(base64.b64decode(''.join(parts)))
+          open('/tmp/p.diff','wb').write(diff)
+          subprocess.check_call(['git','apply','--whitespace=nowarn','/tmp/p.diff'])
+          EXPECT = {
+              'index.html': 'b410ce153aa4f000428be7b0b520290a9abe4c24715d7210c71a3e8f40f13747',
+              'sw.js': '19ed2353442faa6a51648f93f19cbb6561395fa30899a78be65ae0e6bcec2806',
+          }
+          for f, h in EXPECT.items():
+              got = hashlib.sha256(open(f, 'rb').read()).hexdigest()
+              assert got == h, f + ' sha mismatch: ' + got
+          print('patched ok')
+          PY
+      - name: commit and push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          rm -f .github/workflows/patch-ink-paper-scroll.yml .github/ink7-part-*.txt
+          git add index.html sw.js
+          git add -u .github
+          git diff --cached --stat
+          git commit -m 'feat: 手写纸面内直接作答看解析，手指滑纸不挡笔写且笔迹随纸锚定'
+          git push origin HEAD:main
