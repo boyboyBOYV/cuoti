@@ -1192,7 +1192,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
-          <div class="k">版本</div><div id="appVer">v1.2.0</div>
+          <div class="k">版本</div><div id="appVer">v1.2.1</div>
           <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
@@ -1237,8 +1237,8 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       </div>
       <span class="ink-sep"></span>
       <div class="ink-grp ink-colors" id="inkColors">
-        <button type="button" class="ink-swatch active" data-ink-color="#215CE8" style="--sw:#215CE8" aria-label="蓝色"><i style="background:#215CE8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></i></button>
-        <button type="button" class="ink-swatch" data-ink-color="#17253E" style="--sw:#17253E" aria-label="黑色"><i style="background:#17253E"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></i></button>
+        <button type="button" class="ink-swatch active" data-ink-color="#17253E" style="--sw:#17253E" aria-label="黑色"><i style="background:#17253E"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></i></button>
+        <button type="button" class="ink-swatch" data-ink-color="#215CE8" style="--sw:#215CE8" aria-label="蓝色"><i style="background:#215CE8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></i></button>
         <button type="button" class="ink-swatch" data-ink-color="#DC3C4A" style="--sw:#DC3C4A" aria-label="红色"><i style="background:#DC3C4A"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></i></button>
       </div>
       <span class="ink-sep"></span>
@@ -3211,7 +3211,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   /* ---------- iOS 二刷手写层：全屏纸面演算（仅 iOS/iPadOS） ---------- */
   const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  const INK_COLORS = ['#215CE8', '#17253E', '#DC3C4A'];
+  const INK_COLORS = ['#17253E', '#215CE8', '#DC3C4A'];
   const INK_SIZES = [2.2, 3.4, 5.0];
   const INK_ERASERS = [14, 26, 42];
   const INK_TIPS = { hand: '单指滑动浏览，可直接点选项作答', pen: '', eraser: '在笔迹上滑动擦除', lasso: '圈出要删除的笔迹' };
@@ -3219,18 +3219,22 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l4.2-1.1L20 7.1a2.1 2.1 0 0 0-3-3L4.1 16.8 3 21Z"/><path d="M14.5 5.5l4 4"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>'
   };
-  const inkPrefs = { color: '#215CE8', slot: 1, eraserSlot: 1, eraserMode: 'normal', paper: 'white' };
+  const inkPrefs = { color: '#17253E', slot: 1, eraserSlot: 1, eraserMode: 'normal', paper: 'white', ver: 2 };
+  let inkPrefsOld = false;
   try {
     const saved = JSON.parse(localStorage.getItem('cuoti.ink.prefs') || 'null');
     if (saved) {
-      if (INK_COLORS.includes(saved.color)) inkPrefs.color = saved.color;
+      const v = saved.ver || 1;
+      if (v >= 2 && INK_COLORS.includes(saved.color)) inkPrefs.color = saved.color;
       if ([0, 1, 2].includes(saved.slot)) inkPrefs.slot = saved.slot;
       if ([0, 1, 2].includes(saved.eraserSlot)) inkPrefs.eraserSlot = saved.eraserSlot;
       if (saved.eraserMode === 'normal' || saved.eraserMode === 'stroke') inkPrefs.eraserMode = saved.eraserMode;
       if (saved.paper === 'beige') inkPrefs.paper = 'beige';
+      if (v < 2) inkPrefsOld = true;
     }
   } catch (e) { /* ignore */ }
   function saveInkPrefs() { try { localStorage.setItem('cuoti.ink.prefs', JSON.stringify(inkPrefs)); } catch (e) { /* ignore */ } }
+  if (inkPrefsOld) saveInkPrefs();
   function inkApplyPaper() {
     const wrap = $('#sheetWrap');
     if (!wrap) return;
@@ -3255,7 +3259,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   const ink = {
-    canvas: null, ctx: null, active: false, tool: 'pen', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
+    canvas: null, ctx: null, active: false, tool: 'hand', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
     strokes: [], cur: null, lasso: null, sel: null, drag: null,
     undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
     w: 0, h: 0, dpr: 1, ox: 0, oy: 0, ro: null, bound: false, onResize: null
@@ -3277,7 +3281,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     const hint = $('#inkHint'); if (hint) { hint.hidden = true; hint.classList.remove('show'); }
     const sel = $('#inkSelBar'); if (sel) sel.hidden = true;
     Object.assign(ink, {
-      canvas: null, ctx: null, active: false, tool: 'pen', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
+      canvas: null, ctx: null, active: false, tool: 'hand', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
       strokes: [], cur: null, lasso: null, sel: null, drag: null,
       undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
       w: 0, h: 0, dpr: 1, ox: 0, oy: 0
@@ -3687,7 +3691,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     ink.lasso = null; ink.sel = null; ink.drag = null;
     ink.penDown = false;
     const cv = ink.canvas;
-    cv.classList.toggle('on', ink.active && t !== 'hand');
+    cv.classList.toggle('on', ink.active);
     cv.classList.toggle('pass', ink.active && t === 'hand');
     inkRedraw(); inkSyncUI();
   }
@@ -3781,16 +3785,16 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       wrap.style.setProperty('--ink-col-w', Math.round(cw) + 'px');
       wrap.classList.add('ink-light', 'ink-full');
       ink.active = true;
-      ink.tool = 'pen';
+      ink.tool = 'hand';
       ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.drag = null; ink.penDown = false;
       document.body.classList.add('ink-full-on');
       sheet.scrollTop = 0;
-      cv.classList.add('on'); cv.classList.remove('pass');
+      cv.classList.add('on', 'pass');
     } else {
       wrap.classList.remove('ink-full');
       wrap.style.removeProperty('--ink-col-w');
       ink.active = false;
-      ink.tool = 'pen';
+      ink.tool = 'hand';
       ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.drag = null; ink.penDown = false;
       document.body.classList.remove('ink-full-on');
       cv.classList.remove('on', 'pass');
@@ -3881,7 +3885,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (!cv) return;
     ink.canvas = cv;
     ink.ctx = cv.getContext('2d');
-    ink.active = false; ink.tool = 'pen'; ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.drag = null;
+    ink.active = false; ink.tool = 'hand'; ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.drag = null;
     ink.strokes = []; ink.undoStack = []; ink.redoStack = [];
     ink.gestureBefore = null; ink.gestureChanged = false; ink.lastErase = null;
     ink.w = 0; ink.h = 0; ink.dpr = 1; ink.ox = 0; ink.oy = 0;
