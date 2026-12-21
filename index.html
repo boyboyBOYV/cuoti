@@ -974,10 +974,11 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
+          <div class="k">版本</div><div id="appVer">v1.0.0</div>
           <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
-          <div class="k">边界</div><div>只收行测；图形推理只讲不存</div>
+          <div class="k">边界</div><div>只收行测；图推只存不讲（不写解析、不做 AI 讲解）</div>
         </div>
         <div class="hint">与本地 skill `错题整理.skill` 的 cli.js 逻辑逐条对齐，归档字段、间隔推进、统计与导出格式一致。</div>
       </div>
@@ -2556,13 +2557,21 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     return Array.from(new Set(list.map((x) => String(x || '').trim()).filter(Boolean)));
   }
 
+  // 图推题判定：判断推理里的图形推理/空间重构/立体拼合等（资料分析不算）
+  function isTuQ(q) {
+    if (!q) return false;
+    const mod = String(q.module || '').trim();
+    const ty = String(q.question_type || '').trim();
+    if (mod === '资料分析' || /资料分析/.test(mod)) return false;
+    return /图形|图推|空间重构|立体拼合|截面|三视图|展开图|六面体|折纸盒|平面拼合|立体图形/.test(mod + ' ' + ty);
+  }
+
   // 每道题归属的「导出图片模块」：资料分析、图推（从判断推理里单列）、其余按 module
   function imgModOfQ(q) {
     if (!q) return '';
     const mod = String(q.module || '').trim();
-    const ty = String(q.question_type || '').trim();
     if (mod === '资料分析' || /资料分析/.test(mod)) return '资料分析';
-    if (/图形|图推|空间重构|立体拼合|截面|三视图|展开图|六面体|折纸盒|平面拼合|立体图形/.test(mod + ' ' + ty)) return '图推';
+    if (isTuQ(q)) return '图推';
     return mod || '未分类';
   }
   const EXPORT_IMG_MODS = ['言语理解', '数量关系', '判断推理', '资料分析', '常识判断', '政治理论', '图推'];
@@ -4192,6 +4201,16 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (!qs || !qs.length) throw new Error('AI 没拆出题目，试试框得更准或分两张拍');
     showVisionRetry(false);
     qs = attachVisionSet(qs);
+    // 图推只存不讲：清掉 AI 可能返回的讲解内容，只保留归档字段
+    qs = qs.map((q) => {
+      if (!isTuQ(q)) return q;
+      const o = Object.assign({}, q, {
+        explanation: '', method: '', speed_note: '', fix: '',
+        error_reason: '未说明', error_chain: '', error_chain_note: ''
+      });
+      if (!String(o.question_text || '').trim()) o.question_text = '图形推理（见题目原图）';
+      return o;
+    });
     visionStatus(`AI 拆出 ${qs.length} 题，已自动填好题干、选项、解析和复盘表，逐题校对后保存。`);
     if (qs.length === 1) {
       visionQuestions = [];
@@ -4298,9 +4317,11 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   /* ---------- AI ---------- */
-  const SYS_PROMPT = `你是行测错题私教，服务对象是备考国考行政执法卷与福建省考的考生。只处理行测（言语理解、数量关系、判断推理·非图形、资料分析、常识判断），图形推理、空间重构、立体拼合只给方法不归档，申论题不处理。
+  const SYS_PROMPT = `你是行测错题私教，服务对象是备考国考行政执法卷与福建省考的考生。只处理行测（言语理解、数量关系、判断推理（含图形推理）、资料分析、常识判断），申论题不处理。
 
-按「七段式」讲解：1 题型识别（模块+题型+关键考点）；2 答案与结论；3 推理/计算过程（资料分析写清公式与单位）；4 我的答案处理（判对错并说明）；5 方法讲解与速度评估（为什么用、先看什么、何时停、预计用时、是否值得做；资料分析单独给速算判定，只能是「可快速定位」「不宜粗估，需直除或精算」「数据不足，待核验」；预计超过60秒要说明考场不优先）；6 易错点与复盘动作；7 归档回执（此处留空）。
+【图推只存不讲】图形推理、空间重构、立体拼合、截面图、三视图、展开图、六面体等图推题：只做归档，不做讲解。照常返回 module、question_type、question_text、options、correct_answer、user_answer、material 等归档字段（题干选项逐字照抄，不要编），但不要写七段式讲解、不要写解题思路/规律/方法，explanation、method、speed_note、fix、error_chain、error_chain_note 一律返回空字符串，error_reason 返回「未说明」，error_chain 为空。不要因为图推而拒绝归档。
+
+非图推题按「七段式」讲解：1 题型识别（模块+题型+关键考点）；2 答案与结论；3 推理/计算过程（资料分析写清公式与单位）；4 我的答案处理（判对错并说明）；5 方法讲解与速度评估（为什么用、先看什么、何时停、预计用时、是否值得做；资料分析单独给速算判定，只能是「可快速定位」「不宜粗估，需直除或精算」「数据不足，待核验」；预计超过60秒要说明考场不优先）；6 易错点与复盘动作；7 归档回执（此处留空）。
 
 错因落四层：错误环节（定位/关系/词义/计算/策略 选一，并写清断在哪一步），错因（知识点不会/粗心/时间不够/概念混淆 选一），并给修正策略。不要把「不会」归成「粗心」。
 
@@ -4309,9 +4330,9 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 答案以用户给的【正确答案（以此为准，不要改答案）】为准：用户消息里只要有这一项，correct_answer 字段就必须原样返回它，不得自行改成别的选项；讲解要按这个答案展开，讲清为什么选它、其他选项错在哪。如果你推演出的结论和它不同，也不许改答案，只在第 4 段「我的答案处理」里加一句「按给定答案 X 讲解；按题干推演我算到的是 Y」。
 
 只输出一个 JSON 对象，不要解释、不要代码块围栏。字段：
-{"module":"言语理解|数量关系|判断推理|资料分析|常识判断","question_type":"题型","material":"共用材料，没有就空字符串","question_text":"题干原文，逐字照抄","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":"A-D或null","correct_answer":"A-D","explanation":"七段式全文，第7段留空","method":"方法名","speed_note":"三选一或空","error_reason":"四选一","error_chain":"五选一","error_chain_note":"断在哪一步，一句话，20字内","fix":"下次同类题的固定动作"}。
+{"module":"言语理解|数量关系|判断推理|资料分析|常识判断","question_type":"题型","material":"共用材料，没有就空字符串","question_text":"题干原文，逐字照抄","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":"A-D或null","correct_answer":"A-D","explanation":"七段式全文，第7段留空（图推题为空字符串）","method":"方法名（图推题为空字符串）","speed_note":"三选一或空（图推题为空字符串）","error_reason":"四选一（图推题为未说明）","error_chain":"五选一（图推题为空字符串）","error_chain_note":"断在哪一步，一句话，20字内（图推题为空字符串）","fix":"下次同类题的固定动作（图推题为空字符串）"}。
 
-question_text 必填：题干和材料原文要完整照抄，不要写「见题目」，否则归档不了；有选项时一并放进 options。`;
+question_text 必填：题干和材料原文要完整照抄，不要写「见题目」，否则归档不了；有选项时一并放进 options。图推题同样要归档：题干照抄，纯图形题若图上没有文字则填「图形推理（见题目原图）」。`;
 
   function buildPrompt(raw) {
     const lines = ['请讲解下面这道题，并按约定只返回 JSON。', '', '【题干】' + (raw.question_text || '（未填，见选项）')];
@@ -4349,18 +4370,18 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
 【识图要求】
 - 题干、选项、材料逐字照抄，数字、年份、单位、百分比、图表标题都要保留；表格用 Markdown 表格写进 material。
 - 看不清的字用“□”占位，不要猜；图上没有的选项不要编。
-- 图形推理、空间重构、立体拼合只输出方法，不强行编题干。
+- 图推题（图形推理、空间重构、立体拼合、截面图、三视图、展开图、六面体等）同样必须拆出来归档，不能跳过：只存不讲——照常照抄题干文字和选项、给出 correct_answer、填 module 和 question_type；纯图形题图上没有文字时 question_text 填「图形推理（见题目原图）」；但不要做讲解、不要写规律或解题思路，explanation、method、speed_note、fix 全部填空字符串。
 - 图片里的手写作答痕迹不要当成印刷题干；如果无法判断用户选了什么，user_answer 填 null。
 
 【解题要求】
-- correct_answer 由你实际解题得出，必须是 A/B/C/D 之一；多选或不定项在 explanation 里说明，correct_answer 仍填最主要的一项。
-- explanation 用七段式：1 题型识别（模块+题型+关键考点）；2 答案与结论；3 推理/计算过程（资料分析写清公式、单位和估算）；4 我的答案处理（用户没作答就写“未提供作答，按错题归档”，不要编造）；5 方法讲解与速度评估（资料分析给“可快速定位/不宜粗估，需直除或精算/数据不足，待核验”）；6 易错点与复盘动作；7 归档回执留空。
-- error_reason 固定“未说明”；error_chain、error_chain_note 留空；fix 给这类题的通用固定动作。
+- correct_answer 由你实际解题得出，必须是 A/B/C/D 之一；多选或不定项在 explanation 里说明，correct_answer 仍填最主要的一项。（图推题也给 correct_answer，但不要写 explanation。）
+- 非图推题的 explanation 用七段式：1 题型识别（模块+题型+关键考点）；2 答案与结论；3 推理/计算过程（资料分析写清公式、单位和估算）；4 我的答案处理（用户没作答就写“未提供作答，按错题归档”，不要编造）；5 方法讲解与速度评估（资料分析给“可快速定位/不宜粗估，需直除或精算/数据不足，待核验”）；6 易错点与复盘动作；7 归档回执留空。图推题不走七段式，explanation 留空字符串。
+- error_reason 固定“未说明”；error_chain、error_chain_note 留空；非图推题 fix 给这类题的通用固定动作，图推题 fix 留空字符串。
 - speed_note 只能是“可快速定位”“不宜粗估，需直除或精算”“数据不足，待核验”或空字符串。
 
 【输出】
 只输出一个 JSON 对象，不要解释、不要代码块围栏：
-{"questions":[{"question_no":"题号或1","module":"言语理解|数量关系|判断推理|资料分析|常识判断","question_type":"题型","material":"共用材料，仅同组第一题填","question_text":"这一小问的题干原文","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":null,"correct_answer":"A|B|C|D","explanation":"七段式全文，第7段留空","method":"方法名","speed_note":"","error_reason":"未说明","error_chain":"","error_chain_note":"","fix":"下次同类题的固定动作"}]}`;
+{"questions":[{"question_no":"题号或1","module":"言语理解|数量关系|判断推理|资料分析|常识判断","question_type":"题型","material":"共用材料，仅同组第一题填","question_text":"这一小问的题干原文","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":null,"correct_answer":"A|B|C|D","explanation":"七段式全文，第7段留空（图推题为空字符串）","method":"方法名（图推题为空字符串）","speed_note":"（图推题为空字符串）","error_reason":"未说明","error_chain":"","error_chain_note":"","fix":"下次同类题的固定动作（图推题为空字符串）"}]}`;
 
   const DEFAULT_API = { base: 'https://api.deepseek.com/v1', model: 'deepseek-flash', key: '' };
 
@@ -4476,6 +4497,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     const btn = $('#btnJudgeChain');
     const raw = gather();
     if (!raw.question_text) { toast('先有题干，再让 AI 判'); return; }
+    if (isTuQ(raw)) { toast('图推只存不讲：不用 AI 判，直接保存即可'); return; }
     btn.disabled = true;
     btn.textContent = '判定中';
     try {
@@ -4498,6 +4520,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     const btn = $('#btnAI');
     const raw = gather();
     if (!raw.question_text) { toast('先有题干，再让 API 讲解'); return; }
+    if (isTuQ(raw)) { toast('图推只存不讲：不调用 AI 讲解，直接核对后保存即可'); return; }
     btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 讲解中';
     try {
       const out = await callAI(raw);
