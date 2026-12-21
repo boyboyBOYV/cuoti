@@ -377,11 +377,17 @@ a { color: var(--blue); text-decoration: none; }
 }
 .ink-canvas {
   position: absolute; left: 0; top: 0; z-index: 4;
-  touch-action: none; pointer-events: none; -webkit-user-select: none; user-select: none;
+  touch-action: pan-y; pointer-events: none; -webkit-user-select: none; user-select: none;
   -webkit-touch-callout: none;
 }
 .ink-canvas.on { pointer-events: auto; cursor: crosshair; }
 .ink-canvas.on.pass { pointer-events: none; cursor: default; }
+/* 纸面里的可点控件浮在画布上方：笔工具下也能用手指直接点选项/下一题 */
+.sheet-wrap.ink-full #sheetBody .exam-opt,
+.sheet-wrap.ink-full #fb button,
+.sheet-wrap.ink-full #fb summary {
+  position: relative; z-index: 6;
+}
 
 /* 全屏演算模式：纸面宽度与答题弹层保持一致，笔迹按题卡坐标锚定 */
 .sheet-wrap.ink-full .scrim { background: #E9EEF6; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
@@ -1192,7 +1198,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
-          <div class="k">版本</div><div id="appVer">v1.2.1</div>
+          <div class="k">版本</div><div id="appVer">v1.2.2</div>
           <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
@@ -3529,8 +3535,8 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   function inkDown(e) {
     if (!ink.active || !ink.canvas || ink.tool === 'hand') return;
+    if (e.pointerType === 'touch') return; /* 手指不写字：交给纸面原生上下滑动 */
     if (ink.pid !== null) return;
-    if (inkBlockedTouch(e)) return;
     if (e.pointerType === 'pen') { ink.sawPen = true; ink.penDown = true; ink.lastPenAt = performance.now(); }
     e.preventDefault();
     ink.pid = e.pointerId;
@@ -3562,7 +3568,6 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   function inkMove(e) {
     if (!ink.active || !ink.canvas) return;
     if (ink.pid === null || e.pointerId !== ink.pid) return;
-    if (inkBlockedTouch(e)) return;
     if (e.pointerType === 'pen') ink.lastPenAt = performance.now();
     e.preventDefault();
     const evs = (e.getCoalescedEvents ? e.getCoalescedEvents() : null);
@@ -3922,7 +3927,6 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   async function pickAnswer(k) {
     if (session.answered) return;
-    if (IS_IOS && ink.active) setInkActive(false);
     const q = findQ(session.queue[session.pos]);
     if (!q) return;
     session.answered = true;
@@ -3940,12 +3944,12 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
 
   function showAnswerFallback() {
-    if (IS_IOS && ink.active) setInkActive(false);
     const q = findQ(session.queue[session.pos]);
     if (!q) return;
     $('#fb').innerHTML = `<div class="card tight"><div class="ans-line"><span class="chip">正确答案 ${esc(q.correct_answer)}</span><span class="chip gray">我原先 ${esc(q.user_answer || '未作答')}</span></div></div>
       <div class="btn-row"><button class="btn green" data-self="correct">答对了</button><button class="btn danger" data-self="incorrect">答错了</button></div>`;
     const tip = $('#reviewTip'); if (tip) tip.remove();
+    if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); });
   }
 
   async function settle(result, picked) {
@@ -3966,12 +3970,13 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
         <div class="fb-s">${right ? `正确答案 ${esc(q.correct_answer)}` : `${picked ? `你选了 ${esc(picked)}，` : ''}正确答案是 ${esc(q.correct_answer)}`}</div>
         <div class="fb-n">下次复盘 ${esc(r.next_review)}（${r.interval_days} 天后）${q.status === '已掌握' ? ' · 已掌握，退出队列' : ''}</div>
       </div>
-      ${right
+      ${(right && !IS_IOS)
         ? `<details class="adv card tight"><summary>查看解析</summary>${explainBlock(q)}</details>`
-        : `<div class="card">${explainBlock(q)}</div>`}
+        : `<div class="card ink-fb-exp">${explainBlock(q)}</div>`}
       <button class="btn block primary" id="btnNext">${last ? '完成本轮' : '下一题'}</button>
       <div class="hint" style="text-align:center">${right ? '答对就过，间隔自动往后推' : '把解析过一遍，再进下一题'}</div>
     `;
+    if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); });
   }
 
   function nextQuestion() {

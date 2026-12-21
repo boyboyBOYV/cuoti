@@ -1,5 +1,5 @@
-/* 错题本 Service Worker · cuoti-2026-12-21-ink-hand-first */
-const CACHE = 'cuoti-2026-12-21-ink-hand-first';
+/* 错题本 Service Worker · cuoti-2026-12-21-ink-paper-scroll */
+const CACHE = 'cuoti-2026-12-21-ink-paper-scroll';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', (e) => {
