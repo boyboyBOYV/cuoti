@@ -396,6 +396,12 @@ a { color: var(--blue); text-decoration: none; }
   background-size: 22px 22px;
   box-shadow: 0 0 0 1px rgba(30, 48, 80, .06), 0 18px 50px rgba(30, 48, 80, .10);
 }
+.sheet-wrap.ink-full.ink-paper-beige .scrim { background: #E8DFCC; }
+.sheet-wrap.ink-full.ink-paper-beige .sheet {
+  background-color: #F5EFDF;
+  background-image: radial-gradient(circle, rgba(132, 105, 62, .30) 1px, transparent 1.2px);
+}
+.sheet-wrap.ink-full.ink-paper-beige .sheet-head { background: rgba(250, 245, 233, .88); border-bottom-color: rgba(90, 75, 50, .16); }
 .sheet-wrap.ink-full .grabber { display: none; }
 .sheet-wrap.ink-full .sheet-head {
   position: sticky; top: 0; z-index: 9;
@@ -435,8 +441,30 @@ a { color: var(--blue); text-decoration: none; }
   display: inline-flex; align-items: center; justify-content: center;
   border: 0; background: transparent; color: #44536B; padding: 0;
   border-radius: 13px; -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   transition: background .14s ease, color .14s ease, transform .1s ease, opacity .14s ease;
 }
+.ink-dock button.pressing { transform: scale(.9); background: #E8F2FF; color: #1F5BD8; }
+.ink-eraser-menu {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%);
+  width: 214px; padding: 6px; border-radius: 17px;
+  background: rgba(255, 255, 255, .97); border: .5px solid rgba(60, 60, 67, .14);
+  box-shadow: 0 14px 36px rgba(24, 44, 84, .22), 0 2px 8px rgba(24, 44, 84, .08);
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  animation: inkMenuIn .16s cubic-bezier(.2, .8, .2, 1);
+}
+.ink-eraser-menu[hidden] { display: none; }
+@keyframes inkMenuIn { from { opacity: 0; transform: translate(-50%, 6px) scale(.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+.ink-eraser-menu button {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  width: 100%; height: auto; padding: 9px 11px; border-radius: 12px; text-align: left;
+}
+.ink-eraser-menu button + button { margin-top: 2px; }
+.ink-eraser-menu button b { font-size: 14px; font-weight: 650; color: #1C2A44; line-height: 1.2; }
+.ink-eraser-menu button span { font-size: 11.5px; color: #7A8497; line-height: 1.3; }
+.ink-eraser-menu button.active { background: #E8F2FF; }
+.ink-eraser-menu button.active b { color: #1F5BD8; }
+.ink-eraser-menu button.active span { color: #5375B1; }
 .ink-dock button:active:not(:disabled) { transform: scale(.9); }
 .ink-dock button:disabled { opacity: .26; }
 .ink-tool-btn { width: 44px; height: 44px; }
@@ -1093,6 +1121,18 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
         <div class="hint" id="apiTestMsg"></div>
       </div>
 
+      <div class="h2" id="inkSetH2"><span>手写演算</span></div>
+      <div class="card tight" id="inkSetCard">
+        <div class="field" style="margin-bottom:0">
+          <label>白板颜色</label>
+          <div class="seg" id="inkPaperSeg">
+            <button type="button" data-ink-paper="white" class="on">白色</button>
+            <button type="button" data-ink-paper="beige">米色</button>
+          </div>
+          <div class="hint" style="margin-bottom:0">二刷进入手写界面时生效，仅 iPad / iPhone 可用。</div>
+        </div>
+      </div>
+
       <div class="h2"><span>数据</span></div>
       <div class="card tight" id="dataCard">
         <button class="btn block primary" id="btnExportMd">导出错题本（带图 / 可选解析）</button>
@@ -1152,7 +1192,7 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
-          <div class="k">版本</div><div id="appVer">v1.1.0</div>
+          <div class="k">版本</div><div id="appVer">v1.2.0</div>
           <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
@@ -1190,6 +1230,10 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
         <button type="button" class="ink-tool-btn active" data-ink-tool="pen" aria-label="画笔"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l4.2-1.1L20 7.1a2.1 2.1 0 0 0-3-3L4.1 16.8 3 21Z"/><path d="M14.5 5.5l4 4"/></svg></button>
         <button type="button" class="ink-tool-btn" data-ink-tool="eraser" aria-label="橡皮擦"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg></button>
         <button type="button" class="ink-tool-btn" data-ink-tool="lasso" aria-label="框选删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/><circle cx="5" cy="16" r="2"/></svg></button>
+      </div>
+      <div class="ink-eraser-menu" id="inkEraserMenu" role="menu" hidden>
+        <button type="button" data-eraser-mode="normal" role="menuitemradio"><b>普通橡皮擦</b><span>擦掉滑过的局部笔迹</span></button>
+        <button type="button" data-eraser-mode="stroke" role="menuitemradio"><b>笔画橡皮擦</b><span>碰到哪一笔就整笔擦掉</span></button>
       </div>
       <span class="ink-sep"></span>
       <div class="ink-grp ink-colors" id="inkColors">
@@ -3161,6 +3205,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     `);
     loadQImage(q, '#reviewImg');
     if (IS_IOS) setupInk();
+    if (IS_IOS) setInkActive(true);
   }
 
   /* ---------- iOS 二刷手写层：全屏纸面演算（仅 iOS/iPadOS） ---------- */
@@ -3174,23 +3219,52 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l4.2-1.1L20 7.1a2.1 2.1 0 0 0-3-3L4.1 16.8 3 21Z"/><path d="M14.5 5.5l4 4"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>'
   };
-  const inkPrefs = { color: '#215CE8', slot: 1, eraserSlot: 1 };
+  const inkPrefs = { color: '#215CE8', slot: 1, eraserSlot: 1, eraserMode: 'normal', paper: 'white' };
   try {
     const saved = JSON.parse(localStorage.getItem('cuoti.ink.prefs') || 'null');
     if (saved) {
       if (INK_COLORS.includes(saved.color)) inkPrefs.color = saved.color;
       if ([0, 1, 2].includes(saved.slot)) inkPrefs.slot = saved.slot;
       if ([0, 1, 2].includes(saved.eraserSlot)) inkPrefs.eraserSlot = saved.eraserSlot;
+      if (saved.eraserMode === 'normal' || saved.eraserMode === 'stroke') inkPrefs.eraserMode = saved.eraserMode;
+      if (saved.paper === 'beige') inkPrefs.paper = 'beige';
     }
   } catch (e) { /* ignore */ }
   function saveInkPrefs() { try { localStorage.setItem('cuoti.ink.prefs', JSON.stringify(inkPrefs)); } catch (e) { /* ignore */ } }
+  function inkApplyPaper() {
+    const wrap = $('#sheetWrap');
+    if (!wrap) return;
+    const beige = inkPrefs.paper === 'beige';
+    wrap.classList.toggle('ink-paper-beige', beige);
+    wrap.classList.toggle('ink-paper-white', !beige);
+  }
+  function inkSyncPaperSetting() {
+    $$('#inkPaperSeg [data-ink-paper]').forEach((b) => {
+      const on = b.dataset.inkPaper === inkPrefs.paper;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function inkSetPaper(paper) {
+    if (paper !== 'white' && paper !== 'beige') return;
+    inkPrefs.paper = paper;
+    saveInkPrefs();
+    inkApplyPaper();
+    inkSyncPaperSetting();
+    toast(paper === 'beige' ? '白板已切换为米色' : '白板已切换为白色');
+  }
 
   const ink = {
     canvas: null, ctx: null, active: false, tool: 'pen', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
-    strokes: [], cur: null, lasso: null, sel: null,
+    strokes: [], cur: null, lasso: null, sel: null, drag: null,
     undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
     w: 0, h: 0, dpr: 1, ox: 0, oy: 0, ro: null, bound: false, onResize: null
   };
+
+  function inkCloseEraserMenu() {
+    const m = $('#inkEraserMenu');
+    if (m) m.hidden = true;
+  }
 
   function inkCleanup() {
     if (ink.ro) { try { ink.ro.disconnect(); } catch (e) { /* ignore */ } ink.ro = null; }
@@ -3199,11 +3273,12 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (wrap) { wrap.classList.remove('ink-full', 'ink-light'); wrap.style.removeProperty('--ink-col-w'); }
     document.body.classList.remove('ink-full-on');
     const dock = $('#inkDock'); if (dock) dock.hidden = true;
+    inkCloseEraserMenu();
     const hint = $('#inkHint'); if (hint) { hint.hidden = true; hint.classList.remove('show'); }
     const sel = $('#inkSelBar'); if (sel) sel.hidden = true;
     Object.assign(ink, {
       canvas: null, ctx: null, active: false, tool: 'pen', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
-      strokes: [], cur: null, lasso: null, sel: null,
+      strokes: [], cur: null, lasso: null, sel: null, drag: null,
       undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
       w: 0, h: 0, dpr: 1, ox: 0, oy: 0
     });
@@ -3320,27 +3395,63 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     return ink.penDown || (ink.sawPen && (performance.now() - ink.lastPenAt) < 4000);
   }
 
+  function inkCloneStrokes(list) {
+    return list.map((s) => ({
+      color: s.color, w: s.w,
+      pts: s.pts.map((p) => ({ x: p.x, y: p.y, p: p.p }))
+    }));
+  }
+
   function inkPushUndo(snapshot) {
-    ink.undoStack.push(snapshot);
+    ink.undoStack.push(inkCloneStrokes(snapshot));
     if (ink.undoStack.length > 60) ink.undoStack.shift();
     ink.redoStack = [];
   }
   function inkUndo() {
     if (!ink.undoStack.length || !ink.canvas) return;
-    ink.redoStack.push(ink.strokes.slice());
+    ink.redoStack.push(inkCloneStrokes(ink.strokes));
     ink.strokes = ink.undoStack.pop();
-    ink.sel = null; ink.lasso = null;
+    ink.sel = null; ink.lasso = null; ink.drag = null;
     inkRedraw(); inkSyncUI();
   }
   function inkRedo() {
     if (!ink.redoStack.length || !ink.canvas) return;
-    ink.undoStack.push(ink.strokes.slice());
+    ink.undoStack.push(inkCloneStrokes(ink.strokes));
     ink.strokes = ink.redoStack.pop();
-    ink.sel = null; ink.lasso = null;
+    ink.sel = null; ink.lasso = null; ink.drag = null;
     inkRedraw(); inkSyncUI();
   }
 
   function inkEraseRadius() { return INK_ERASERS[inkPrefs.eraserSlot] / 2; }
+  function inkDistToSeg(pt, a, b) {
+    const vx = b.x - a.x, vy = b.y - a.y;
+    const len2 = vx * vx + vy * vy;
+    let t = 0;
+    if (len2 > 0) t = Math.max(0, Math.min(1, ((pt.x - a.x) * vx + (pt.y - a.y) * vy) / len2));
+    return Math.hypot(pt.x - (a.x + vx * t), pt.y - (a.y + vy * t));
+  }
+  function inkStrokeHitByPoint(s, pt, lim) {
+    const pts = s.pts;
+    if (!pts.length) return false;
+    if (pts.length === 1) return Math.hypot(pts[0].x - pt.x, pts[0].y - pt.y) <= lim;
+    for (let i = 0; i < pts.length; i++) {
+      if (Math.hypot(pts[i].x - pt.x, pts[i].y - pt.y) <= lim) return true;
+    }
+    for (let i = 1; i < pts.length; i++) {
+      if (inkDistToSeg(pt, pts[i - 1], pts[i]) <= lim) return true;
+    }
+    return false;
+  }
+  function inkEraseWholeAt(strokes, pt, r) {
+    let changed = false;
+    const out = [];
+    for (const s of strokes) {
+      const lim = r + Math.min(4, s.w * 0.5);
+      if (inkStrokeHitByPoint(s, pt, lim)) changed = true;
+      else out.push(s);
+    }
+    return changed ? out : strokes;
+  }
   function inkEraseAt(strokes, pt, r) {
     let changed = false;
     const out = [];
@@ -3366,8 +3477,9 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   }
   function inkEraseGesture(pt) {
     const r = inkEraseRadius();
+    const whole = inkPrefs.eraserMode === 'stroke';
     const apply = (p) => {
-      const next = inkEraseAt(ink.strokes, p, r);
+      const next = whole ? inkEraseWholeAt(ink.strokes, p, r) : inkEraseAt(ink.strokes, p, r);
       if (next === ink.strokes) return;
       if (!ink.gestureChanged) {
         ink.gestureChanged = true;
@@ -3397,6 +3509,19 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     }
     return inside;
   }
+  function inkPointNearSelection(pt, tol) {
+    if (!ink.sel || !ink.sel.size) return false;
+    for (const i of ink.sel) {
+      const s = ink.strokes[i];
+      if (s && inkStrokeHitByPoint(s, pt, tol)) return true;
+    }
+    return false;
+  }
+  function inkCanGrabSelection(pt) {
+    if (!ink.sel || !ink.sel.size) return false;
+    if (ink.lasso && ink.lasso.length > 2 && inkPointInPoly(pt, ink.lasso)) return true;
+    return inkPointNearSelection(pt, 18);
+  }
 
   function inkDown(e) {
     if (!ink.active || !ink.canvas || ink.tool === 'hand') return;
@@ -3408,7 +3533,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     try { ink.canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const pt = inkPaperPoint(e);
     if (ink.tool === 'pen') {
-      ink.sel = null; ink.lasso = null;
+      ink.sel = null; ink.lasso = null; ink.drag = null;
       inkPushUndo(ink.strokes.slice());
       ink.cur = { color: inkPrefs.color, w: INK_SIZES[inkPrefs.slot], pts: [pt] };
       ink.strokes.push(ink.cur);
@@ -3419,9 +3544,14 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       ink.lastErase = null;
       inkEraseGesture(pt);
     } else if (ink.tool === 'lasso') {
-      ink.sel = null;
-      ink.lasso = [pt];
-      inkRedraw();
+      if (inkCanGrabSelection(pt)) {
+        ink.drag = { start: pt, last: pt, before: inkCloneStrokes(ink.strokes), moved: false };
+      } else {
+        ink.sel = null;
+        ink.drag = null;
+        ink.lasso = [pt];
+        inkRedraw();
+      }
     }
   }
 
@@ -3447,6 +3577,23 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       ctx.restore();
     } else if (ink.tool === 'eraser') {
       for (const ev of list) inkEraseGesture(inkPaperPoint(ev));
+    } else if (ink.tool === 'lasso' && ink.drag) {
+      for (const ev of list) {
+        const pt = inkPaperPoint(ev);
+        if (!ink.drag.moved && Math.hypot(pt.x - ink.drag.start.x, pt.y - ink.drag.start.y) < 2) continue;
+        const dx = pt.x - ink.drag.last.x;
+        const dy = pt.y - ink.drag.last.y;
+        if (!dx && !dy) continue;
+        ink.drag.moved = true;
+        ink.drag.last = pt;
+        ink.sel.forEach((i) => {
+          const s = ink.strokes[i];
+          if (!s) return;
+          for (const p of s.pts) { p.x += dx; p.y += dy; }
+        });
+        if (ink.lasso) for (const p of ink.lasso) { p.x += dx; p.y += dy; }
+      }
+      inkRedraw();
     } else if (ink.tool === 'lasso' && ink.lasso) {
       for (const ev of list) {
         const pt = inkPaperPoint(ev);
@@ -3460,6 +3607,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
 
   function inkFinishLasso() {
     const path = ink.lasso;
+    ink.drag = null;
     if (!path || path.length < 3) {
       ink.lasso = null; ink.sel = null;
       inkRedraw(); inkSyncUI();
@@ -3495,13 +3643,22 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       ink.lastErase = null; ink.gestureBefore = null;
       inkSyncUI();
     } else if (ink.tool === 'lasso') {
-      inkFinishLasso();
+      if (ink.drag) {
+        const d = ink.drag;
+        ink.drag = null;
+        if (d.moved) {
+          inkPushUndo(d.before);
+          inkRedraw(); inkSyncUI();
+        }
+      } else {
+        inkFinishLasso();
+      }
     }
   }
 
   function inkCancelSelection() {
     if (!ink.canvas) return;
-    ink.sel = null; ink.lasso = null;
+    ink.sel = null; ink.lasso = null; ink.drag = null;
     inkRedraw(); inkSyncUI();
   }
   function inkDeleteSelection() {
@@ -3511,14 +3668,14 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     ink.strokes = ink.strokes.filter((_, i) => !sel.has(i));
     inkPushUndo(before);
     const n = sel.size;
-    ink.sel = null; ink.lasso = null;
+    ink.sel = null; ink.lasso = null; ink.drag = null;
     inkSetTool('pen');
     toast(`已删除 ${n} 笔`);
   }
   function inkClearAll() {
     if (!ink.canvas || !ink.strokes.length) return;
     inkPushUndo(ink.strokes.slice());
-    ink.strokes = []; ink.sel = null; ink.lasso = null;
+    ink.strokes = []; ink.sel = null; ink.lasso = null; ink.drag = null;
     inkRedraw(); inkSyncUI();
     toast('已清空本题笔迹', '撤销', () => { if (ink.canvas) inkUndo(); });
   }
@@ -3527,7 +3684,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (!ink.canvas) return;
     ink.tool = t;
     ink.pid = null; ink.cur = null;
-    ink.lasso = null; ink.sel = null;
+    ink.lasso = null; ink.sel = null; ink.drag = null;
     ink.penDown = false;
     const cv = ink.canvas;
     cv.classList.toggle('on', ink.active && t !== 'hand');
@@ -3543,6 +3700,17 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       const on = b.dataset.inkTool === ink.tool;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const erBtn = $('#inkDock [data-ink-tool="eraser"]');
+    if (erBtn) {
+      const sm = inkPrefs.eraserMode === 'stroke';
+      erBtn.setAttribute('aria-label', sm ? '橡皮擦（笔画橡皮擦，长按切换）' : '橡皮擦（普通橡皮擦，长按切换）');
+      erBtn.setAttribute('title', sm ? '笔画橡皮擦 · 长按切换' : '普通橡皮擦 · 长按切换');
+    }
+    $$('#inkEraserMenu [data-eraser-mode]').forEach((b) => {
+      const on = b.dataset.eraserMode === inkPrefs.eraserMode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
     });
     $$('#inkColors .ink-swatch').forEach((b) => {
       const on = b.dataset.inkColor === inkPrefs.color;
@@ -3576,13 +3744,28 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (selBar) {
       selBar.hidden = !(ink.active && hasSel);
       const n = $('#inkSelN');
-      if (n && hasSel) n.textContent = `已选 ${ink.sel.size} 笔`;
+      if (n && hasSel) n.textContent = `已选 ${ink.sel.size} 笔 · 可拖动`;
     }
     if (hint) {
-      const text = ink.active && !hasSel ? (INK_TIPS[ink.tool] || '') : '';
+      let text = ink.active && !hasSel ? (INK_TIPS[ink.tool] || '') : '';
+      if (ink.tool === 'eraser') {
+        text = inkPrefs.eraserMode === 'stroke' ? '笔画橡皮擦：碰到整笔擦除 · 长按切换' : '普通橡皮擦：滑动局部擦除 · 长按切换';
+      }
       if (text) { hint.hidden = false; hint.textContent = text; hint.classList.add('show'); }
       else { hint.classList.remove('show'); hint.hidden = true; }
     }
+  }
+
+  function inkSetEraserMode(mode) {
+    if (mode !== 'normal' && mode !== 'stroke') return;
+    inkPrefs.eraserMode = mode;
+    saveInkPrefs();
+    inkCloseEraserMenu();
+    if (ink.canvas) {
+      if (ink.tool !== 'eraser') inkSetTool('eraser');
+      else inkSyncUI();
+    }
+    toast(mode === 'stroke' ? '已切换为笔画橡皮擦' : '已切换为普通橡皮擦');
   }
 
   function setInkActive(on) {
@@ -3590,14 +3773,16 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (!cv) return;
     const wrap = $('#sheetWrap'), sheet = $('#sheet');
     if (!wrap || !sheet) return;
+    inkCloseEraserMenu();
     if (on) {
+      inkApplyPaper();
       const card = $('#sheetBody .card');
       const cw = card ? card.getBoundingClientRect().width : sheet.getBoundingClientRect().width - 32;
       wrap.style.setProperty('--ink-col-w', Math.round(cw) + 'px');
       wrap.classList.add('ink-light', 'ink-full');
       ink.active = true;
       ink.tool = 'pen';
-      ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.penDown = false;
+      ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.drag = null; ink.penDown = false;
       document.body.classList.add('ink-full-on');
       sheet.scrollTop = 0;
       cv.classList.add('on'); cv.classList.remove('pass');
@@ -3606,7 +3791,7 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
       wrap.style.removeProperty('--ink-col-w');
       ink.active = false;
       ink.tool = 'pen';
-      ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.penDown = false;
+      ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.drag = null; ink.penDown = false;
       document.body.classList.remove('ink-full-on');
       cv.classList.remove('on', 'pass');
       sheet.scrollTop = 0;
@@ -3620,10 +3805,53 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
   function bindInkDock() {
     const dock = $('#inkDock');
     if (!dock) return;
+    let lpTimer = null;
+    let lpFired = false;
+    const erBtn = dock.querySelector('[data-ink-tool="eraser"]');
+    const menu = $('#inkEraserMenu');
+    const cancelLp = () => {
+      if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+      if (erBtn) erBtn.classList.remove('pressing');
+    };
+    const openMenu = () => {
+      if (!menu || !ink.canvas) return;
+      inkSyncUI();
+      menu.hidden = false;
+    };
+    if (erBtn) {
+      erBtn.addEventListener('pointerdown', (e) => {
+        if (e.button && e.button !== 0) return;
+        cancelLp();
+        lpFired = false;
+        erBtn.classList.add('pressing');
+        lpTimer = setTimeout(() => {
+          lpTimer = null;
+          lpFired = true;
+          erBtn.classList.remove('pressing');
+          openMenu();
+          if (navigator.vibrate) { try { navigator.vibrate(8); } catch (err) { /* ignore */ } }
+        }, 480);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => erBtn.addEventListener(ev, cancelLp));
+      erBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (!menu || menu.hidden) return;
+      if (e.target.closest('#inkEraserMenu') || e.target.closest('#inkDock [data-ink-tool="eraser"]')) return;
+      inkCloseEraserMenu();
+    }, true);
     dock.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || !ink.canvas) return;
-      if (b.dataset.inkTool) { inkSetTool(b.dataset.inkTool); return; }
+      if (b.dataset.eraserMode) { inkSetEraserMode(b.dataset.eraserMode); return; }
+      if (b.dataset.inkTool) {
+        if (b.dataset.inkTool === 'eraser' && lpFired) { lpFired = false; return; }
+        lpFired = false;
+        inkCloseEraserMenu();
+        inkSetTool(b.dataset.inkTool);
+        return;
+      }
+      inkCloseEraserMenu();
       if (b.dataset.inkColor) {
         inkPrefs.color = b.dataset.inkColor;
         saveInkPrefs();
@@ -3653,14 +3881,16 @@ if (typeof module !== 'undefined') module.exports = (typeof globalThis !== 'unde
     if (!cv) return;
     ink.canvas = cv;
     ink.ctx = cv.getContext('2d');
-    ink.active = false; ink.tool = 'pen'; ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null;
+    ink.active = false; ink.tool = 'pen'; ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.drag = null;
     ink.strokes = []; ink.undoStack = []; ink.redoStack = [];
     ink.gestureBefore = null; ink.gestureChanged = false; ink.lastErase = null;
     ink.w = 0; ink.h = 0; ink.dpr = 1; ink.ox = 0; ink.oy = 0;
     ink.sawPen = false; ink.penDown = false; ink.lastPenAt = 0;
     const wrap = $('#sheetWrap');
     if (wrap) { wrap.classList.remove('ink-light', 'ink-full'); wrap.style.removeProperty('--ink-col-w'); }
+    inkApplyPaper();
     document.body.classList.remove('ink-full-on');
+    inkCloseEraserMenu();
     if (!ink.bound) bindInkDock();
     const btn = $('#btnInk');
     if (btn) btn.addEventListener('click', () => setInkActive(!ink.active));
@@ -6556,6 +6786,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     $('#apiKey').value = cfg.key;
     $('#apiPresets').innerHTML = PRESETS.map(([n, b, m]) => `<button data-preset="${esc(n)}">${esc(n)}</button>`).join('');
     $('#modelMsg').textContent = cfg.model ? '当前：' + cfg.model : '未选择模型';
+    const inkH2 = $('#inkSetH2'), inkCard = $('#inkSetCard');
+    if (inkH2) inkH2.style.display = IS_IOS ? '' : 'none';
+    if (inkCard) inkCard.style.display = IS_IOS ? '' : 'none';
+    inkSyncPaperSetting();
     renderSync();
   }
 
@@ -6772,6 +7006,13 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
           $$(sel + ' button', document).forEach((x) => x.classList.toggle('on', x.dataset.v === state[key]));
           return;
         }
+      }
+
+      // 设置：白板颜色
+      const paperBtn = e.target.closest('#inkPaperSeg [data-ink-paper]');
+      if (paperBtn) {
+        inkSetPaper(paperBtn.dataset.inkPaper);
+        return;
       }
 
       // 设置：预设
