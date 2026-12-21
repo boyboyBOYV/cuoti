@@ -1,0 +1,42 @@
+name: patch-ink-center
+on:
+  push:
+    paths:
+      - '.github/workflows/patch-ink-center.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: apply patch
+        run: |
+          python3 - <<'PY'
+          import base64, zlib, subprocess, hashlib, glob
+          parts = [open(p).read().strip() for p in sorted(glob.glob('.github/ink10-part-*.txt'))]
+          assert len(parts) == 2, len(parts)
+          diff = zlib.decompress(base64.b64decode(''.join(parts)))
+          open('/tmp/p.diff','wb').write(diff)
+          subprocess.check_call(['git','apply','--whitespace=nowarn','/tmp/p.diff'])
+          EXPECT = {
+              'index.html': 'ea24b3c299e0b0fa4b5497ad84ed487abe091ce048cb8edde2f4f2f98877a813',
+              'sw.js': '69dee3589b5356d17478dce4926b94702d3a3a655473f67a99799cf8794b52b9',
+          }
+          for f, h in EXPECT.items():
+              got = hashlib.sha256(open(f, 'rb').read()).hexdigest()
+              assert got == h, f + ' sha mismatch: ' + got
+          print('patched ok')
+          PY
+      - name: commit and push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          rm -f .github/workflows/patch-ink-center.yml .github/ink10-part-*.txt
+          git add index.html sw.js
+          git add -u .github
+          git diff --cached --stat
+          git commit -m 'feat: 手写工具栏顶部居中，答题后立即丢弃草稿笔迹'
+          git push origin HEAD:main
