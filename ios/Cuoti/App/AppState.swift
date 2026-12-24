@@ -445,7 +445,7 @@ final class AppState {
             lastSyncAt = Date()
             supabase.startRealtime(space: trimmed) { [weak self] in
                 Task { @MainActor in
-                    await self?.pullFromCloud(space: trimmed)
+                    try? await self?.pullFromCloud(space: trimmed)
                 }
             }
         } catch {
