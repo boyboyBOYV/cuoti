@@ -72,18 +72,21 @@
           <button class="btn ghost" id="btnAlbum">相册选图</button>
           <button class="btn ghost" id="btnPasteMode">粘贴文本</button>
         </div>
+        <button class="btn ghost" id="btnQueueAI" type="button" style="margin-top:8px;width:100%">存图等 AI 精讲（免 API · 同步到电脑）</button>
         <button class="btn ghost" id="btnAttachOnly" type="button" style="margin-top:8px;width:100%">配原图（不调用 API，留给 JSON 导入）</button>
         <div class="tiny muted" id="ocrStatus" style="margin-top:8px">拍照或选图后先框选；拍完第一张后会出现「＋ 再拍一张」按钮可接着拍下一页，会按顺序拼在一起交给 AI 拆题。相册一次选多张也会逐张框选。</div>
         <div class="vision-retry" id="visionRetry" hidden>
           <span class="vr-t" id="visionRetryText">图片已保留，不用重新拍</span>
+          <button class="btn ghost sm" id="btnRetryQueueAI" type="button">改存等精讲</button>
           <button class="btn primary sm" id="btnRetryVision" type="button">重试识题</button>
         </div>
         <div class="shot-bar" id="shotBar" hidden>
           <div class="sb-t" id="shotBarText">已拍好的页面会按顺序接在一起。</div>
-          <div class="btn-row three" style="margin-top:8px">
-            <button class="btn ghost sm" id="btnShotAgain" type="button">＋ 再拍一张</button>
-            <button class="btn primary sm" id="btnShotGo" type="button">开始识别</button>
-            <button class="btn ghost sm" id="btnShotDrop" type="button">放弃</button>
+          <div class="btn-row" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">
+            <button class="btn ghost sm" id="btnShotAgain" type="button" style="flex:1;min-width:92px">＋ 再拍一张</button>
+            <button class="btn primary sm" id="btnShotGo" type="button" style="flex:1;min-width:92px">开始识别</button>
+            <button class="btn ghost sm" id="btnShotQueueAI" type="button" style="flex:1;min-width:92px">存图等精讲</button>
+            <button class="btn ghost sm" id="btnShotDrop" type="button" style="flex:0 0 auto">放弃</button>
           </div>
         </div>
         <div class="thumb-wrap" id="ocrThumb">
@@ -388,6 +391,7 @@
 <input type="file" id="fileCam" accept="image/*" capture="environment" style="display:none">
 <input type="file" id="fileAlbum" accept="image/*" multiple style="display:none">
 <input type="file" id="fileAttach" accept="image/*" multiple style="display:none">
+<input type="file" id="fileQueueAI" accept="image/*" multiple style="display:none">
 <input type="file" id="fileImport" accept=".json,.txt,.md,.markdown,.csv,application/json,text/plain,text/markdown" style="display:none">
 
 <script src="./js/core.js"></script>

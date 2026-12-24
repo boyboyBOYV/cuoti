@@ -277,6 +277,7 @@
         <button class="item" data-qid="${esc(q.id)}" data-review="${esc(q.id)}">
           <div class="l1">
             <span class="mod">${esc(q.module)} · ${esc(q.question_type)}${setTag}</span>
+            ${(Array.isArray(q.tags) && q.tags.includes('待AI精讲')) ? '<span class="chip blue">待AI精讲</span>' : ''}
             <span class="chip ${L.relativeLabel(q.next_review, state.today).startsWith('今天') ? 'amber' : 'red'}">${esc(L.relativeLabel(q.next_review, state.today))}</span>
           </div>
           <div class="q">${esc(q.question_text)}</div>
@@ -403,6 +404,7 @@
     return `<button class="item${inSet ? ' set-item' : ''}" data-qid="${esc(q.id)}" data-detail="${esc(q.id)}">
         <div class="l1">
           <span class="mod">${esc(head)}</span>
+          ${(Array.isArray(q.tags) && q.tags.includes('待AI精讲')) ? '<span class="chip blue">待AI精讲</span>' : ''}
           <span class="chip ${q.status === '已掌握' ? 'green' : 'amber'}">${esc(q.status)}</span>
         </div>
         <div class="q">${esc(q.question_text)}</div>
@@ -787,8 +789,9 @@
   }
 
   /* ---------- iOS 二刷手写层：全屏纸面演算（仅 iOS/iPadOS） ---------- */
-  const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
-    || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const IS_IOS = (/iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
+    && !/Windows/i.test(navigator.userAgent);
   const INK_COLORS = ['#17253E', '#215CE8', '#DC3C4A'];
   const INK_SIZES = [2.2, 3.4, 5.0];
   const INK_ERASERS = [14, 26, 42];
@@ -1475,6 +1478,7 @@
   }
 
   function setInkActive(on) {
+    if (!IS_IOS) return;
     const cv = ink.canvas;
     if (!cv) return;
     const wrap = $('#sheetWrap'), sheet = $('#sheet');
@@ -1587,6 +1591,7 @@
   }
 
   function setupInk() {
+    if (!IS_IOS) return;
     const cv = $('#inkCanvas');
     if (!cv) return;
     ink.canvas = cv;
@@ -2014,6 +2019,7 @@
   let visionIdx = 0;
   let visionTotal = 0;
   let visionBusy = false;
+  let visionQueueMode = false;
   let visionLastBlobs = [];
   let attachImageBusy = false;
   let shotAwaiting = false; // 连拍：相机已唤起，等这张新拍的照片接在已拍好的后面
@@ -2294,6 +2300,7 @@
     visionIdx = 0;
     visionTotal = 0;
     visionBusy = false;
+    visionQueueMode = false;
     visionLastBlobs = [];
     shotAwaiting = false;
     shotCollectPromise = null;
@@ -2843,6 +2850,7 @@
       input.value = '';
       if (!copied.length) { toast('没有选到图片'); return; }
       if (kind === 'attach') { await attachImageOnly(copied); return; }
+      if (kind === 'queueAI') { startQueueAI(copied); return; }
       if (shotAwaiting) {
         // 连拍：先等上一张框选画面收好，再把新拍的这张接在后面继续框选
         shotAwaiting = false;
@@ -2873,12 +2881,85 @@
     openCrop(picked[0], 1, visionTotal);
   }
 
+  function startQueueAI(files) {
+    const picked = Array.from(files || []).filter((f) => !f.type || /^image\//.test(f.type));
+    if (!picked.length) return;
+    if (editingId && !window.confirm('当前正在编辑一道题目，要退出编辑并新建「待AI精讲」原图吗？')) return;
+    resetVisionState();
+    clearPendingImage();
+    resetPageState();
+    visionQueueMode = true;
+    visionTotal = picked.length;
+    visionFiles = picked.slice(1);
+    visionStatus(picked.length > 1
+      ? `共 ${picked.length} 张：逐张框选后自动存图并同步云端，回电脑叫我批量精讲。`
+      : '框住题目后自动存图并同步云端，回电脑叫我批量精讲（免 API）。');
+    openCrop(picked[0], 1, visionTotal);
+  }
+
+  async function savePendingForExternalAI(blobs) {
+    const list = (blobs || []).slice().filter(Boolean);
+    if (!list.length) { toast('没有可保存的图片'); return; }
+    visionBusy = true;
+    showShotBar(false);
+    showVisionRetry(false);
+    try {
+      const datePart = String(state.today || L.todayStr()).replace(/-/g, '');
+      const rand = Math.random().toString(36).slice(2, 8);
+      const keys = [];
+      for (let i = 0; i < list.length; i++) {
+        const k = `qai-${datePart}-${rand}-${i + 1}`;
+        await DB.saveImage(k, list[i]);
+        keys.push(k);
+      }
+      const nextSeq = Math.max(Number(state.idx.meta && state.idx.meta.last_seq) || 0, L.maxSeqOf(state.idx.questions)) + 1;
+      const daySeq = L.nextDailySeq(state.idx.questions, state.today);
+      const rec = L.makeRecord({
+        module: state.module || '未分类',
+        question_type: '待AI精讲',
+        question_text: '（已拍原图，等待 AI 看图精讲拆题）',
+        correct_answer: '',
+        tags: ['待AI精讲'],
+        page_key: keys[0],
+        page_keys: keys,
+        error_reason: '未说明'
+      }, { today: state.today, seq: nextSeq, daySeq });
+      rec.next_review = state.today;
+      state.idx.meta = state.idx.meta || {};
+      state.idx.meta.last_seq = nextSeq;
+      state.idx.questions.push(rec);
+      await persist();
+      if (CLOUD && CLOUD.getCfg && CLOUD.getCfg().space) {
+        try { CLOUD.schedulePush(); } catch (e) { /* ignore */ }
+      }
+      clearPendingImage();
+      resetPageState();
+      resetVisionState();
+      renderToday(); renderList(); renderStats(); renderNav(); renderTop();
+      const hasCloud = !!(CLOUD && CLOUD.getCfg && CLOUD.getCfg().space);
+      visionStatus(hasCloud
+        ? '已存图入「待AI精讲」并同步云端，回到电脑叫我处理即可。'
+        : '已存图入「待AI精讲」。请先在「设置 → 云端同步」填空间码以便电脑拉取。');
+      toast(hasCloud ? '已存图等 AI 精讲，正在同步云端' : '已存图入「待AI精讲」（未填空间码）');
+    } catch (e) {
+      toast('存图失败：' + String((e && e.message) || e).slice(0, 80));
+    } finally {
+      visionBusy = false;
+      visionBlobs = [];
+      visionQueueMode = false;
+    }
+  }
+
   async function finishVisionCrops() {
     visionBusy = true;
     shotAwaiting = false;
     shotCollectPromise = null;
     showShotBar(false);
     showVisionRetry(false);
+    if (visionQueueMode) {
+      await savePendingForExternalAI(visionBlobs);
+      return;
+    }
     visionLastBlobs = visionBlobs.slice();
     try {
       pendingPages = visionBlobs.slice();
@@ -4593,8 +4674,14 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     $('#apiPresets').innerHTML = PRESETS.map(([n, b, m]) => `<button data-preset="${esc(n)}">${esc(n)}</button>`).join('');
     $('#modelMsg').textContent = cfg.model ? '当前：' + cfg.model : '未选择模型';
     const inkH2 = $('#inkSetH2'), inkCard = $('#inkSetCard');
-    if (inkH2) inkH2.style.display = IS_IOS ? '' : 'none';
-    if (inkCard) inkCard.style.display = IS_IOS ? '' : 'none';
+    if (inkH2) { inkH2.hidden = !IS_IOS; inkH2.style.display = IS_IOS ? '' : 'none'; }
+    if (inkCard) { inkCard.hidden = !IS_IOS; inkCard.style.display = IS_IOS ? '' : 'none'; }
+    if (!IS_IOS) {
+      ['#inkDock', '#inkHint', '#inkSelBar', '#inkEraserMenu'].forEach((sel) => {
+        const el = $(sel);
+        if (el) { el.hidden = true; el.style.display = 'none'; }
+      });
+    }
     const curSch = getScheduler();
     $$('#schedulerSeg button').forEach((b) => b.classList.toggle('on', b.dataset.sch === curSch));
     inkSyncPaperSetting();
@@ -4950,6 +5037,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     $('#btnShotAgain').addEventListener('click', shootNextFromBar);
     $('#btnShotGo').addEventListener('click', () => { startPausedShots(); });
     $('#btnShotDrop').addEventListener('click', dropPausedShots);
+    const bShotQ = $('#btnShotQueueAI'); if (bShotQ) bShotQ.addEventListener('click', () => { savePendingForExternalAI(visionBlobs); });
+    const bRetryQ = $('#btnRetryQueueAI'); if (bRetryQ) bRetryQ.addEventListener('click', () => { savePendingForExternalAI(visionLastBlobs); });
+    const bQAI = $('#btnQueueAI'); if (bQAI) bQAI.addEventListener('click', () => { if (editingId) { toast('正在编辑已有题目，先点「取消」退出编辑'); return; } if (visionBusy) { toast('正在处理图片，稍等'); return; } $('#fileQueueAI').click(); });
+    const fQAI = $('#fileQueueAI'); if (fQAI) fQAI.addEventListener('change', (e) => { handlePickedFiles(e.target, 'queueAI'); });
     $('#btnPasteMode').addEventListener('click', () => { $('#fText').focus(); toast('粘贴题干后记得填模块和答案'); });
     $('#btnOcrClear').addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();

@@ -1,5 +1,5 @@
-/* 错题本 Service Worker · cuoti-2026-12-24-v2 */
-const CACHE = 'cuoti-2026-12-24-v2';
+/* 错题本 Service Worker · cuoti-2026-12-24-v3 */
+const CACHE = 'cuoti-2026-12-24-v3';
 const ASSETS = [
   './',
   './index.html',
