@@ -714,7 +714,7 @@
         <div class="qtext">${esc(q.question_text)}</div>
         ${q.options && Object.keys(q.options).length ? `<div class="opts">${Object.entries(q.options).map(([k, v]) => `<div>${esc(k)}. ${esc(v)}</div>`).join('')}</div>` : ''}
       </div>
-      <div class="card"><div class="explain">${esc(q.explanation || '（无解析）')}</div>${q.fix ? `<div class="hint"><b>下次固定动作：</b>${esc(q.fix)}</div>` : ''}</div>
+      <div class="card">${formatExplanationHTML(q.explanation, q)}${q.fix ? `<div class="hint" style="margin-top:10px"><b>下次固定动作：</b>${esc(q.fix)}</div>` : ''}</div>
       <div class="h2" style="margin-top:4px"><span>复盘记录</span></div>
       <div class="card tight timeline">${hist}</div>
       <div class="btn-row" style="margin-top:8px">
@@ -751,7 +751,7 @@
         <div class="k">错因</div><div>${esc(q.error_reason || '未说明')}${q.error_chain ? '（' + esc(q.error_chain) + '）' : ''}</div>
         <div class="k">方法</div><div>${esc(q.method || '—')}${q.speed_note ? '｜' + esc(q.speed_note) : ''}</div>
       </div>
-      <div class="explain" style="margin-top:10px">${esc(q.explanation || '（无解析）')}</div>
+      <div style="margin-top:10px">${formatExplanationHTML(q.explanation, q)}</div>
       ${q.fix ? `<div class="hint"><b>下次固定动作：</b>${esc(q.fix)}</div>` : ''}`;
   }
 
@@ -3146,21 +3146,103 @@
     setTab('list');
   }
 
+  const isFigureQ = (q) => !!(q && (q.module === '图推' || /图形推理|空间重构|立体拼合|截面|三视图|展开图|六面体/.test(String(q.question_type || ''))));
+
+  function cleanExplainForExport(text) {
+    return String(text || '').replace(/\*\*([^*\n]+?)\*\*/g, '$1');
+  }
+
+  function renderInlineExp(rawLine) {
+    return esc(rawLine).replace(/\*\*([^*\n]+?)\*\*/g, '<strong class="exp-b">$1</strong>');
+  }
+
+  function formatExpLinesHTML(bodyText) {
+    const lines = String(bodyText || '').split(/\r?\n/);
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      if (/^(?:▸\s*)?3秒破题眼[：:]/.test(trimmed)) {
+        out.push(`<div class="exp-callout eye">${renderInlineExp(trimmed)}</div>`);
+      } else if (/^(?:▸\s*)?人话翻译[：:]/.test(trimmed)) {
+        out.push(`<div class="exp-callout plain">${renderInlineExp(trimmed)}</div>`);
+      } else if (/^(?:▸\s*老坑联动[：:]|⚠️)/.test(trimmed) || /老坑预警|答案存疑/.test(trimmed)) {
+        out.push(`<div class="exp-callout warn">${renderInlineExp(trimmed)}</div>`);
+      } else if (/^(?:[-•*]\s*)?✓/.test(trimmed)) {
+        const clean = trimmed.replace(/^[-•*]\s*/, '');
+        const m = clean.match(/^(✓\s*[A-D]?(?:\s*\[[^\]]+\])?)(.*)$/);
+        if (m) {
+          out.push(`<div class="exp-opt ok"><span class="exp-opt-mk">${esc(m[1])}</span>${renderInlineExp(m[2])}</div>`);
+        } else {
+          out.push(`<div class="exp-opt ok">${renderInlineExp(clean)}</div>`);
+        }
+      } else if (/^(?:[-•*]\s*)?✗/.test(trimmed)) {
+        const clean = trimmed.replace(/^[-•*]\s*/, '');
+        const m = clean.match(/^(✗\s*[A-D]?(?:\s*\[[^\]]+\])?)(.*)$/);
+        if (m) {
+          out.push(`<div class="exp-opt bad"><span class="exp-opt-mk">${esc(m[1])}</span>${renderInlineExp(m[2])}</div>`);
+        } else {
+          out.push(`<div class="exp-opt bad">${renderInlineExp(clean)}</div>`);
+        }
+      } else {
+        out.push(`<div class="exp-line">${renderInlineExp(line)}</div>`);
+      }
+    }
+    return out.join('');
+  }
+
+  function formatExplanationHTML(rawText, q) {
+    const txt = String(rawText || '').trim();
+    if (!txt) {
+      return isFigureQ(q)
+        ? '<div class="exp-empty-fig">图推题 · 只存原图与答案，不附文字解析</div>'
+        : '<div class="exp-empty-fig">（无解析）</div>';
+    }
+    const re = /【(\d+)\s*([^】]+)】/g;
+    const matches = [];
+    let m;
+    while ((m = re.exec(txt)) !== null) {
+      matches.push({ idx: m.index, end: re.lastIndex, num: m[1], title: m[2].trim() });
+    }
+    if (!matches.length) {
+      return `<div class="explain">${formatExpLinesHTML(txt)}</div>`;
+    }
+    const parts = [];
+    const lead = txt.slice(0, matches[0].idx).trim();
+    if (lead) parts.push(`<div class="exp-sec"><div class="exp-sec-bd">${formatExpLinesHTML(lead)}</div></div>`);
+    for (let i = 0; i < matches.length; i++) {
+      const cur = matches[i];
+      const nextIdx = i + 1 < matches.length ? matches[i + 1].idx : txt.length;
+      const body = txt.slice(cur.end, nextIdx).trim();
+      if (!body && cur.num === '7') continue;
+      parts.push(`<div class="exp-sec"><div class="exp-sec-hd"><span class="exp-sec-num">${esc(cur.num)}</span><span>${esc(cur.title)}</span></div><div class="exp-sec-bd">${formatExpLinesHTML(body)}</div></div>`);
+    }
+    return `<div class="explain-structured">${parts.join('')}</div>`;
+  }
+
   /* ---------- AI ---------- */
-  const SYS_PROMPT = `你是行测错题私教，服务对象是备考国考行政执法卷与福建省考的考生。只处理行测（言语理解、数量关系、判断推理（含图形推理）、资料分析、常识判断），申论题不处理。
+  const SYS_PROMPT = `你是行测错题私教，服务对象是备考国考行政执法卷、福建省考和广东省考的考生。只处理行测（政治理论、言语理解、数量关系、判断推理、图推、资料分析、常识判断），申论题不处理。
 
-【图推只存不讲】图形推理、空间重构、立体拼合、截面图、三视图、展开图、六面体等图推题：只做归档，不做讲解。照常返回 module、question_type、question_text、options、correct_answer、user_answer、material 等归档字段（题干选项逐字照抄，不要编），但不要写七段式讲解、不要写解题思路/规律/方法，explanation、method、speed_note、fix、error_chain、error_chain_note 一律返回空字符串，error_reason 返回「未说明」，error_chain 为空。不要因为图推而拒绝归档。
+【图推只存不讲】图形推理、空间重构、立体拼合、截面图、三视图、展开图、六面体等图推题：只做归档，不做讲解。照常返回 module（填"图推"）、question_type、question_text、options、correct_answer、user_answer、material 等归档字段（题干选项逐字照抄，不要编），但不要写讲解、规律或方法，explanation、method、speed_note、fix、error_chain、error_chain_note 一律返回空字符串，error_reason 返回「未说明」。不要因为图推而拒绝归档。
 
-非图推题按「七段式」讲解：1 题型识别（模块+题型+关键考点）；2 答案与结论；3 推理/计算过程（资料分析写清公式与单位）；4 我的答案处理（判对错并说明）；5 方法讲解与速度评估（为什么用、先看什么、何时停、预计用时、是否值得做；资料分析单独给速算判定，只能是「可快速定位」「不宜粗估，需直除或精算」「数据不足，待核验」；预计超过60秒要说明考场不优先）；6 易错点与复盘动作；7 归档回执（此处留空）。
+非图推题按「好懂 + 考公实战」六段式讲解（第7段留空，全文精炼450~750字，拒绝参考答案腔）：
+【1 题型识别】模块 · 细分题型｜核心考点标签
+【2 答案与结论】首行「选 X —— 一句话定论」；次行「▸ 3秒破题眼：…」；第三行「▸ 人话翻译：…」（用大白话一眼懂）
+【3 推理与选项排雷】计算类写清公式、单位与速算；文字/逻辑/政治/常识类先极简切分脉络或论据→论点，再逐项列出「✓ X [切中核心]：…」「✗ Y [四字设坑标签]：毙命词」
+【4 我的答案处理】判对错并点破诱饵词与分水岭（没作答写最高频诱饵项）
+【5 方法与考场控时】资料分析首句标速算判定（「可快速定位」「不宜粗估，需直除或精算」「数据不足，待核验」）；给动作流、预计用时与是否值得做（超60秒说明考场先跳）
+【6 易错点与复盘动作】「▸ 母题考点 / 口诀：…」与「▸ 下次固定动作：…」
+【7 归档回执】（此处留空）
 
 错因落四层：错误环节（定位/关系/词义/计算/策略 选一，并写清断在哪一步），错因（知识点不会/粗心/时间不够/概念混淆 选一），并给修正策略。不要把「不会」归成「粗心」。
 
-错误环节的判据：定位＝没找准文段或数据在哪；关系＝找准了但没理清逻辑/数量关系（把比重当比重差、把同比当环比）；词义＝题干或选项里的词理解偏了（概念、主体、范围）；计算＝思路对但算式/估算/单位出错；策略＝会做但选了错的做题方式（硬算、该放弃没放弃）。
+错误环节的判据：定位＝没找准文段或数据在哪；关系＝找准了但没理清逻辑/数量关系（把比重当比重差、把同比当环比）；词义＝题干或选项里的词理解偏了（概念、主体、范围、语体）；计算＝思路对但算式/估算/单位出错；策略＝会做但选了错的做题方式（硬算、该放弃没放弃）。
 
-答案以用户给的【正确答案（以此为准，不要改答案）】为准：用户消息里只要有这一项，correct_answer 字段就必须原样返回它，不得自行改成别的选项；讲解要按这个答案展开，讲清为什么选它、其他选项错在哪。如果你推演出的结论和它不同，也不许改答案，只在第 4 段「我的答案处理」里加一句「按给定答案 X 讲解；按题干推演我算到的是 Y」。
+答案以用户给的【正确答案（以此为准，不要改答案）】为准：用户消息里只要有这一项，correct_answer 字段就必须原样返回它，不得自行改成别的选项；如果你推演出的结论和它不同，也不许改答案，只在第 4 段加一句「⚠️ 答案存疑：按给定答案 X 讲解；独立推演为 Y」。
 
 只输出一个 JSON 对象，不要解释、不要代码块围栏。字段：
-{"module":"言语理解|数量关系|判断推理|资料分析|常识判断","question_type":"题型","material":"共用材料，没有就空字符串","question_text":"题干原文，逐字照抄","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":"A-D或null","correct_answer":"A-D","explanation":"七段式全文，第7段留空（图推题为空字符串）","method":"方法名（图推题为空字符串）","speed_note":"三选一或空（图推题为空字符串）","error_reason":"四选一（图推题为未说明）","error_chain":"五选一（图推题为空字符串）","error_chain_note":"断在哪一步，一句话，20字内（图推题为空字符串）","fix":"下次同类题的固定动作（图推题为空字符串）"}。
+{"module":"政治理论|言语理解|数量关系|判断推理|图推|资料分析|常识判断","question_type":"题型","material":"共用材料，没有就空字符串","question_text":"题干原文，逐字照抄","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":"A-D或null","correct_answer":"A-D","explanation":"六段式全文，第7段留空（图推题为空字符串）","method":"方法名（图推题为空字符串）","speed_note":"三选一或空（图推题为空字符串）","error_reason":"四选一（图推题为未说明）","error_chain":"五选一（图推题为空字符串）","error_chain_note":"断在哪一步，一句话，20字内（图推题为空字符串）","fix":"下次同类题的固定动作（图推题为空字符串）"}。
 
 question_text 必填：题干和材料原文要完整照抄，不要写「见题目」，否则归档不了；有选项时一并放进 options。图推题同样要归档：题干照抄，纯图形题若图上没有文字则填「图形推理（见题目原图）」。`;
 
@@ -3205,13 +3287,13 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
 
 【解题要求】
 - correct_answer 由你实际解题得出，必须是 A/B/C/D 之一；多选或不定项在 explanation 里说明，correct_answer 仍填最主要的一项。（图推题也给 correct_answer，但不要写 explanation。）
-- 非图推题的 explanation 用七段式：1 题型识别（模块+题型+关键考点）；2 答案与结论；3 推理/计算过程（资料分析写清公式、单位和估算）；4 我的答案处理（用户没作答就写“未提供作答，按错题归档”，不要编造）；5 方法讲解与速度评估（资料分析给“可快速定位/不宜粗估，需直除或精算/数据不足，待核验”）；6 易错点与复盘动作；7 归档回执留空。图推题不走七段式，explanation 留空字符串。
+- 非图推题的 explanation 用「好懂 + 考公实战」六段式（第7段留空，450~750字）：【1 题型识别】模块 · 细分题型｜考点；【2 答案与结论】选 X + 「▸ 3秒破题眼：…」 + 「▸ 人话翻译：…」；【3 推理与选项排雷】资料分析写清公式单位与速算，文字/逻辑/政治/常识类逐项标「✓ X [切中核心]」「✗ Y [四字设坑标签]」；【4 我的答案处理】用户没作答就写最高频诱饵项，不要编造作答；【5 方法与考场控时】资料分析首句标速算判定（「可快速定位」「不宜粗估，需直除或精算」「数据不足，待核验」）；【6 易错点与复盘动作】「▸ 母题考点 / 口诀：…」与「▸ 下次固定动作：…」。图推题只存不讲，module 填"图推"，explanation 留空字符串。
 - error_reason 固定“未说明”；error_chain、error_chain_note 留空；非图推题 fix 给这类题的通用固定动作，图推题 fix 留空字符串。
 - speed_note 只能是“可快速定位”“不宜粗估，需直除或精算”“数据不足，待核验”或空字符串。
 
 【输出】
 只输出一个 JSON 对象，不要解释、不要代码块围栏：
-{"questions":[{"question_no":"题号或1","module":"言语理解|数量关系|判断推理|资料分析|常识判断","question_type":"题型","material":"共用材料，仅同组第一题填","question_text":"这一小问的题干原文","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":null,"correct_answer":"A|B|C|D","explanation":"七段式全文，第7段留空（图推题为空字符串）","method":"方法名（图推题为空字符串）","speed_note":"（图推题为空字符串）","error_reason":"未说明","error_chain":"","error_chain_note":"","fix":"下次同类题的固定动作（图推题为空字符串）"}]}`;
+{"questions":[{"question_no":"题号或1","module":"政治理论|言语理解|数量关系|判断推理|图推|资料分析|常识判断","question_type":"题型","material":"共用材料，仅同组第一题填","question_text":"这一小问的题干原文","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":null,"correct_answer":"A|B|C|D","explanation":"六段式全文，第7段留空（图推题为空字符串）","method":"方法名（图推题为空字符串）","speed_note":"（图推题为空字符串）","error_reason":"未说明","error_chain":"","error_chain_note":"","fix":"下次同类题的固定动作（图推题为空字符串）"}]}`;
 
   const DEFAULT_API = { base: 'https://api.deepseek.com/v1', model: 'deepseek-flash', key: '' };
 
@@ -3517,7 +3599,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
           body += `<div class="q"><div class="qh">${esc(no)}. ${esc(q.question_text)}</div>${opts}`;
           if (withExp) {
             body += `<div class="meta">正确答案：<b>${esc(q.correct_answer)}</b>${q.method ? `｜方法：${esc(q.method)}` : ''}${q.speed_note ? `｜${esc(q.speed_note)}` : ''}</div>`;
-            body += `<div class="exp">${esc(q.explanation || '（无解析）')}</div>`;
+            body += `<div class="exp">${esc(cleanExplainForExport(q.explanation) || '（无解析）')}</div>`;
             if (q.fix) body += `<div class="fix">下次固定动作：${esc(q.fix)}</div>`;
           } else {
             key.push(`${esc(no)}. ${esc(q.correct_answer)}`);
@@ -3786,7 +3868,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         const metaFont = `bold 14px ${PDF_FONT}`;
         const meta = `正确答案：${q.correct_answer || '—'}${q.method ? '｜方法：' + q.method : ''}${q.speed_note ? '｜' + q.speed_note : ''}`;
         parts.push({ lines: pdfWrap(ctx, meta, CW, metaFont), font: metaFont, lh: 22, color: '#333', gap: 6 });
-        parts.push({ box: pdfWrap(ctx, q.explanation || '（无解析）', CW - 20, `normal 14px ${PDF_FONT}`), lh: 22, gap: 6 });
+        parts.push({ box: pdfWrap(ctx, cleanExplainForExport(q.explanation) || '（无解析）', CW - 20, `normal 14px ${PDF_FONT}`), lh: 22, gap: 6 });
         if (q.fix) parts.push({ lines: pdfWrap(ctx, '下次固定动作：' + q.fix, CW, `normal 14px ${PDF_FONT}`), font: `normal 14px ${PDF_FONT}`, lh: 22, color: '#333', gap: 4 });
       }
       const total = parts.reduce((s, p) => s + (p.box ? p.box.length * p.lh + 20 : p.lines.length * p.lh) + (p.gap || 0), 0);
@@ -4131,7 +4213,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
             + (q.speed_note ? `　${q.speed_note}` : '');
           const opts = { size: 21, color: '444444', after: 40, keepNext: true };
           body.push(dxP(meta, opts));
-          body.push(dxP(q.explanation || '（无解析）', { size: 21, shade: 'F7F7F7', after: 60 }));
+          body.push(dxP(cleanExplainForExport(q.explanation) || '（无解析）', { size: 21, shade: 'F7F7F7', after: 60 }));
           if (q.fix) body.push(dxP(`下次固定动作：${q.fix}`, { size: 21, color: '444444', after: 80 }));
         } else {
           keyLines.push(`${no}. ${q.correct_answer}`);

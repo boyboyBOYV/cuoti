@@ -592,6 +592,25 @@ body.ink-full-on .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
 .kv { display: grid; grid-template-columns: 78px 1fr; gap: 7px 10px; font-size: 14px; line-height: 1.5; }
 .kv .k { color: var(--muted); }
 .explain { white-space: pre-wrap; line-height: 1.65; font-size: 15px; }
+.explain-structured { display: flex; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.65; }
+.exp-sec { display: flex; flex-direction: column; gap: 5px; }
+.exp-sec + .exp-sec { padding-top: 10px; border-top: .5px solid var(--line); }
+.exp-sec-hd { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: var(--sub); letter-spacing: .01em; }
+.exp-sec-num { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--blue-weak); color: var(--blue); font-size: 12px; font-weight: 700; line-height: 1; }
+.exp-sec-bd { display: flex; flex-direction: column; gap: 4px; color: var(--text); }
+.exp-line { white-space: pre-wrap; word-break: break-word; }
+.exp-b { font-weight: 600; color: var(--text); }
+.exp-callout { padding: 7px 10px; border-radius: 10px; margin: 2px 0; font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.exp-callout.eye { background: var(--blue-weak); border-left: 3px solid var(--blue); color: var(--text); }
+.exp-callout.plain { background: var(--fill); border-left: 3px solid var(--muted); color: var(--text); }
+.exp-callout.warn { background: var(--amber-weak); border-left: 3px solid var(--amber); color: var(--text); }
+.exp-opt { padding: 5px 9px; border-radius: 8px; margin: 2px 0; font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.exp-opt.ok { background: var(--green-weak); }
+.exp-opt.bad { background: var(--red-weak); }
+.exp-opt-mk { font-weight: 700; }
+.exp-opt.ok .exp-opt-mk { color: var(--green); }
+.exp-opt.bad .exp-opt-mk { color: var(--red); }
+.exp-empty-fig { color: var(--muted); font-size: 14px; line-height: 1.6; }
 .timeline { margin-top: 8px; }
 .timeline .t { display: flex; gap: 10px; font-size: 13px; padding: 8px 0; border-top: .5px solid var(--line); }
 .timeline .t:first-child { border-top: 0; }
