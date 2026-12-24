@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum CuotiConstants {
     static let modules: [String] = ["政治理论", "言语理解", "数量关系", "判断推理", "图推", "资料分析", "常识判断"]

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import PencilKit
 
 enum ScratchTool: String, CaseIterable {

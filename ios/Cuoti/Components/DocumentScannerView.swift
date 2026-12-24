@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import VisionKit
 
 /// 原生文档扫描仪（拍纸质行测卷自动识别边缘、透视拉平、去阴影）

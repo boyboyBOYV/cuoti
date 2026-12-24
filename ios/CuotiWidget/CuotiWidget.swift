@@ -1,5 +1,6 @@
 import WidgetKit
 import SwiftUI
+import UIKit
 
 struct CuotiEntry: TimelineEntry {
     let date: Date
@@ -8,16 +9,16 @@ struct CuotiEntry: TimelineEntry {
 
 struct CuotiTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> CuotiEntry {
-        CuotiEntry(date: Date(), snapshot: .placeholder)
+        CuotiEntry(date: Date(), snapshot: WidgetSnapshot.placeholder)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CuotiEntry) -> Void) {
-        let snap = context.isPreview ? .placeholder : (WidgetSnapshot.loadFromSharedContainer() ?? .empty)
+        let snap = context.isPreview ? WidgetSnapshot.placeholder : (WidgetSnapshot.loadFromSharedContainer() ?? WidgetSnapshot.empty)
         completion(CuotiEntry(date: Date(), snapshot: snap))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<CuotiEntry>) -> Void) {
-        let snap = WidgetSnapshot.loadFromSharedContainer() ?? .empty
+        let snap = WidgetSnapshot.loadFromSharedContainer() ?? WidgetSnapshot.empty
         let entry = CuotiEntry(date: Date(), snapshot: snap)
         let nextUpdate = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
         completion(Timeline(entries: [entry], policy: .after(nextUpdate)))

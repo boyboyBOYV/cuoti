@@ -278,9 +278,9 @@ final class AppState {
         persist()
 
         let gcCount = store.gcOrphanImages(validQuestions: questions)
-        let activePaths = Set(questions.flatMap { $0.imgs?.values ?? [] })
+        let activePaths = Set(questions.flatMap { ($0.imgs ?? [:]).values })
         let orphanRemotePaths = removed
-            .flatMap { $0.imgs?.values ?? [] }
+            .flatMap { ($0.imgs ?? [:]).values }
             .filter { !activePaths.contains($0) }
 
         if !spaceCode.isEmpty {
