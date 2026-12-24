@@ -1,0 +1,112 @@
+name: Build iOS SwiftUI App
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-build.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-build.yml"
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & macOS environment
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          set -e
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          echo "/tmp/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+          /tmp/xcodegen/xcodegen/bin/xcodegen --version
+
+      - name: Generate Xcode project
+        run: |
+          set -e
+          cd ios
+          xcodegen generate
+          grep -q "com.apple.widgetkit-extension" CuotiWidget/Info.plist
+          grep -q "NSCameraUsageDescription" Cuoti/Info.plist
+          grep -q "group.com.boyboyboyv.cuoti" Cuoti/Cuoti.entitlements
+          echo "Verified Info.plist and entitlements preserved intact."
+
+      - name: Select available iOS Simulator
+        id: sim
+        run: |
+          SIM_ID=$(python3 - <<'PY'
+          import json, subprocess, sys
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"])
+          data = json.loads(raw)
+          best = None
+          for rt, devices in sorted(data.get("devices", {}).items(), reverse=True):
+              if "iOS" not in rt:
+                  continue
+              for d in devices:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      best = (rt, d["name"], d["udid"])
+                      break
+              if best:
+                  break
+          if not best:
+              sys.exit("No available iPhone simulator found")
+          print(f"Selected simulator: {best[1]} ({best[0]}) -> {best[2]}", file=sys.stderr)
+          print(best[2])
+          PY
+          )
+          echo "id=$SIM_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests (CuotiTests)
+        run: |
+          xcodebuild test \
+            -project ios/Cuoti.xcodeproj \
+            -scheme Cuoti \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Build unsigned Release IPA (iphoneos)
+        run: |
+          xcodebuild build \
+            -project ios/Cuoti.xcodeproj \
+            -scheme Cuoti \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package Payload into unsigned .ipa
+        run: |
+          set -e
+          APP_PATH="ios/build/Build/Products/Release-iphoneos/Cuoti.app"
+          test -d "$APP_PATH"
+          echo "Embedded PlugIns:"
+          ls -la "$APP_PATH/PlugIns" || true
+          test -d "$APP_PATH/PlugIns/CuotiWidgetExtension.appex"
+          rm -rf Payload Cuoti-iOS-v2.0.0-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/Cuoti.app
+          zip -qry Cuoti-iOS-v2.0.0-unsigned.ipa Payload
+          ls -lh Cuoti-iOS-v2.0.0-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cuoti-iOS-v2.0.0-unsigned
+          path: Cuoti-iOS-v2.0.0-unsigned.ipa
+          retention-days: 90
