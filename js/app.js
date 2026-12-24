@@ -1848,10 +1848,16 @@
     if (x && editingId) x.style.display = 'none';
   }
 
+  function setManualFormOpen(open) {
+    const el = $('#manualFormWrap');
+    if (el) el.open = !!open;
+  }
+
   function exitEditMode() {
     setEditMode(null);
     clearForm();
     state.currentId = null;
+    setManualFormOpen(false);
   }
 
   function startEdit(id) {
@@ -1864,6 +1870,7 @@
     clearForm();
     fillForm(q);
     setEditMode(q.id);
+    setManualFormOpen(true);
     pageKey = q.page_key || '';
     pageImageSaved = true;
     state.currentId = q.id;
@@ -1901,6 +1908,7 @@
     const o = opts || {};
     const err = L.validate(raw);
     if (err) {
+      setManualFormOpen(true);
       $('#addWarn').textContent = err;
       $('#addWarn').classList.add('on');
       if (o.throwOnInvalid) throw new Error(err);
@@ -2020,6 +2028,7 @@
   let visionTotal = 0;
   let visionBusy = false;
   let visionQueueMode = false;
+  let pickRoute = 'vision'; // 'queueAI'（用 Gemini 讲）| 'vision'（用 API 讲）
   let visionLastBlobs = [];
   let attachImageBusy = false;
   let shotAwaiting = false; // 连拍：相机已唤起，等这张新拍的照片接在已拍好的后面
@@ -2203,9 +2212,7 @@
       if (!window.confirm('还有没保存的 AI 识题，重新配图会丢掉它们。继续？')) return;
     }
     attachImageBusy = true;
-    const btnA = $('#btnAttachOnly');
     const btnB = $('#btnJsonImg');
-    if (btnA) btnA.disabled = true;
     if (btnB) btnB.disabled = true;
     try {
       resetVisionState();
@@ -2250,7 +2257,6 @@
       toast(`已配原图 ${blobs.length} 张，粘贴 JSON 后导入即可`);
     } finally {
       attachImageBusy = false;
-      if (btnA) btnA.disabled = false;
       if (btnB) btnB.disabled = false;
     }
   }
@@ -2317,7 +2323,17 @@
     if (!show) return;
     const n = visionBlobs.length;
     const t = $('#shotBarText');
-    if (t) t.textContent = `已拍好 ${n} 张，还没识别。可以接着拍下一页（会按顺序拼在一起），也可以现在开始识别。`;
+    if (t) t.textContent = visionQueueMode
+      ? `已拍好 ${n} 张。可继续拍下一页，或点「存图等精讲」直接同步云端。`
+      : `已拍好 ${n} 张，还没识别。可以接着拍下一页（会按顺序拼在一起），也可以现在开始识别。`;
+    const goBtn = $('#btnShotGo');
+    if (goBtn) goBtn.hidden = !!visionQueueMode;
+    const qBtn = $('#btnShotQueueAI');
+    if (qBtn) {
+      qBtn.classList.toggle('primary', !!visionQueueMode);
+      qBtn.classList.toggle('ghost', !visionQueueMode);
+      qBtn.textContent = visionQueueMode ? `存图等精讲（${n} 张）` : '存图等精讲';
+    }
     const again = $('#btnShotAgain');
     if (again) again.disabled = n >= 8;
   }
@@ -2568,13 +2584,15 @@
     crop.img = img;
     img.src = crop.url;
     const okBtn = $('#cropOk');
-    if (okBtn) okBtn.textContent = '识别这块';
+    if (okBtn) okBtn.textContent = visionQueueMode ? '存图等精讲' : '识别这块';
     const allBtn = $('#cropAll');
     if (allBtn) allBtn.style.display = '';
     const tag = crop.total > 1 ? `第 ${crop.count}/${crop.total} 张 · ` : (crop.shotMode ? `第 ${crop.count} 张 · ` : '');
-    $('#cropTip').textContent = tag + (crop.shotMode
-      ? '拖四角改范围；拍好了点「识别这块」，还要接着拍就点下面「＋ 再拍一张」'
-      : '拖四角改范围，拖框内移动；这张框好后会继续下一张');
+    $('#cropTip').textContent = tag + (visionQueueMode
+      ? (crop.shotMode ? '拖四角改范围；好了点「存图等精讲」，还要拍就点「＋ 再拍一张」' : '拖四角改范围；框完后自动存图并同步云端')
+      : (crop.shotMode
+        ? '拖四角改范围；拍好了点「识别这块」，还要接着拍就点下面「＋ 再拍一张」'
+        : '拖四角改范围，拖框内移动；这张框好后会继续下一张'));
     const moreBtn = $('#cropShotMore');
     if (moreBtn) {
       const canMore = crop.total <= 1 && !visionFiles.length;
@@ -2685,9 +2703,11 @@
       crop.collected = true;
       const n = visionBlobs.length;
       const tip = $('#cropTip');
-      if (tip) tip.textContent = `已收好 ${n} 张。接着拍下一页会自动接在后面；不拍了就点「开始识别」。`;
+      if (tip) tip.textContent = visionQueueMode
+        ? `已收好 ${n} 张。接着拍下一页会自动接在后面；不拍了就点「存图等精讲」。`
+        : `已收好 ${n} 张。接着拍下一页会自动接在后面；不拍了就点「开始识别」。`;
       const okBtn = $('#cropOk');
-      if (okBtn) okBtn.textContent = `开始识别（${n} 张）`;
+      if (okBtn) okBtn.textContent = visionQueueMode ? `存图等精讲（${n} 张）` : `开始识别（${n} 张）`;
       const allBtn = $('#cropAll');
       if (allBtn) allBtn.style.display = 'none';
       const moreBtn = $('#cropShotMore');
@@ -2850,9 +2870,8 @@
       input.value = '';
       if (!copied.length) { toast('没有选到图片'); return; }
       if (kind === 'attach') { await attachImageOnly(copied); return; }
-      if (kind === 'queueAI') { startQueueAI(copied); return; }
       if (shotAwaiting) {
-        // 连拍：先等上一张框选画面收好，再把新拍的这张接在后面继续框选
+        // 连拍：先等上一张框选画面收好，再把新拍的这张接在后面继续框选（保持原有 visionQueueMode）
         shotAwaiting = false;
         if (shotCollectPromise) { try { await shotCollectPromise; } catch (e) {} shotCollectPromise = null; }
         showShotBar(false);
@@ -2860,6 +2879,8 @@
         openCrop(copied[0], visionBlobs.length + 1, 0, true);
         return;
       }
+      const effectiveKind = (kind === 'queueAI' || pickRoute === 'queueAI') ? 'queueAI' : 'vision';
+      if (effectiveKind === 'queueAI') { startQueueAI(copied); return; }
       startVision(copied);
     } finally {
       visionPicking = false;
@@ -2895,6 +2916,162 @@
       ? `共 ${picked.length} 张：逐张框选后自动存图并同步云端，回电脑叫我批量精讲。`
       : '框住题目后自动存图并同步云端，回电脑叫我批量精讲（免 API）。');
     openCrop(picked[0], 1, visionTotal);
+  }
+
+  async function savePendingTextForExternalAI(text, userAns) {
+    const clean = String(text || '').trim();
+    if (!clean) { toast('请先粘贴题目文字'); return false; }
+    const ua = String(userAns || '').trim().toUpperCase();
+    try {
+      const nextSeq = Math.max(Number(state.idx.meta && state.idx.meta.last_seq) || 0, L.maxSeqOf(state.idx.questions)) + 1;
+      const daySeq = L.nextDailySeq(state.idx.questions, state.today);
+      const body = clean + (ua ? `\n【我的答案】${ua}` : '');
+      const rec = L.makeRecord({
+        module: state.module || '未分类',
+        question_type: '待AI精讲',
+        question_text: body,
+        user_answer: ua || null,
+        correct_answer: '',
+        tags: ['待AI精讲'],
+        error_reason: '未说明'
+      }, { today: state.today, seq: nextSeq, daySeq });
+      rec.next_review = state.today;
+      state.idx.meta = state.idx.meta || {};
+      state.idx.meta.last_seq = nextSeq;
+      state.idx.questions.push(rec);
+      await persist();
+      if (CLOUD && CLOUD.getCfg && CLOUD.getCfg().space) {
+        try { CLOUD.schedulePush(); } catch (e) { /* ignore */ }
+      }
+      renderToday(); renderList(); renderStats(); renderNav(); renderTop();
+      const hasCloud = !!(CLOUD && CLOUD.getCfg && CLOUD.getCfg().space);
+      visionStatus(hasCloud
+        ? '已存文字题入「待AI精讲」并同步云端，回到电脑叫 Gemini / 豆包处理即可。'
+        : '已存文字题入「待AI精讲」。请先在「设置 → 云端同步」填空间码以便电脑拉取。');
+      toast(hasCloud ? '已存待精讲，正在同步云端' : '已存待精讲（未填空间码）');
+      return true;
+    } catch (e) {
+      toast('保存失败：' + String((e && e.message) || e).slice(0, 80));
+      return false;
+    }
+  }
+
+  function openQueueTextSheet() {
+    let pickedUA = '';
+    openSheet(`
+      <div class="sheet-head"><div class="t">粘贴文字题 · 用 Gemini 讲</div><button class="x" id="sx">✕</button></div>
+      <div class="field" style="margin-top:6px">
+        <label>题目文字（题干和选项整段贴进来）</label>
+        <textarea class="textarea" id="qaiText" style="min-height:150px" placeholder="在这里粘贴从刷题软件或网页复制的题目…"></textarea>
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label>我的答案（可选）</label>
+        <div class="seg" id="qaiUserAns">
+          <button type="button" data-ua="A">A</button>
+          <button type="button" data-ua="B">B</button>
+          <button type="button" data-ua="C">C</button>
+          <button type="button" data-ua="D">D</button>
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn ghost" id="qaiClip" type="button">从剪贴板读</button>
+        <button class="btn primary" id="qaiSave" type="button">存入待精讲</button>
+      </div>
+      <div class="hint" style="margin-top:8px">免 API 同步到云端，电脑上叫 Gemini 或豆包即可拉取精讲。</div>
+    `);
+    const uaBox = $('#qaiUserAns');
+    if (uaBox) {
+      uaBox.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-ua]');
+        if (!b) return;
+        const v = b.dataset.ua;
+        pickedUA = (pickedUA === v) ? '' : v;
+        $$('button[data-ua]', uaBox).forEach((x) => x.classList.toggle('on', x.dataset.ua === pickedUA));
+      });
+    }
+    const clipBtn = $('#qaiClip');
+    if (clipBtn) {
+      clipBtn.addEventListener('click', async () => {
+        try {
+          const t = await navigator.clipboard.readText();
+          if (t && $('#qaiText')) { $('#qaiText').value = t; toast('已粘贴剪贴板内容'); }
+          else toast('剪贴板里没有文字');
+        } catch (e) { toast('读取剪贴板失败，请长按输入框手动粘贴'); }
+      });
+    }
+    const saveBtn = $('#qaiSave');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', async () => {
+        const txt = $('#qaiText') ? $('#qaiText').value : '';
+        if (!txt.trim()) { toast('请先粘贴题目文字'); return; }
+        saveBtn.disabled = true;
+        saveBtn.textContent = '保存中…';
+        const ok = await savePendingTextForExternalAI(txt, pickedUA);
+        if (ok) closeSheet();
+        else { saveBtn.disabled = false; saveBtn.textContent = '存入待精讲'; }
+      });
+    }
+    setTimeout(() => { if ($('#qaiText')) $('#qaiText').focus(); }, 180);
+  }
+
+  function openInputModeSheet(mode) {
+    const isGemini = mode === 'queueAI';
+    const title = isGemini ? '用 Gemini 讲' : '用 API 讲';
+    const camSub = isGemini ? '支持多页连拍与框选，存云端等精讲' : '支持多页连拍与框选，即时拆题';
+    const albSub = isGemini ? '支持一次多选，逐张框选后存云端' : '支持一次多选，逐张框选后即时拆题';
+    const txtSub = isGemini ? '直接扔进待精讲队列，免截图' : '展开表单粘贴题干后点「AI 讲解并填表」';
+    openSheet(`
+      <div class="sheet-head"><div class="t">${esc(title)}</div><button class="x" id="sx">✕</button></div>
+      <div class="sheet-act-list">
+        <button class="sheet-act" id="imCam" type="button">
+          <span class="sheet-act-t">拍照</span>
+          <span class="sheet-act-s">${esc(camSub)}</span>
+        </button>
+        <button class="sheet-act" id="imAlbum" type="button">
+          <span class="sheet-act-t">从相册选图</span>
+          <span class="sheet-act-s">${esc(albSub)}</span>
+        </button>
+        <button class="sheet-act" id="imText" type="button">
+          <span class="sheet-act-t">粘贴文字</span>
+          <span class="sheet-act-s">${esc(txtSub)}</span>
+        </button>
+      </div>
+      <button class="btn block ghost" id="imCancel" type="button" style="margin-top:10px">取消</button>
+    `);
+    const guardBusy = () => {
+      if (isGemini && editingId) { toast('正在编辑已有题目，先点「取消」退出编辑'); return true; }
+      if (visionBusy || attachImageBusy) { toast('正在处理图片，稍等一下'); return true; }
+      return false;
+    };
+    $('#imCam').addEventListener('click', () => {
+      if (guardBusy()) return;
+      pickRoute = mode;
+      shotAwaiting = false;
+      closeSheet();
+      $('#fileCam').click();
+    });
+    $('#imAlbum').addEventListener('click', () => {
+      if (guardBusy()) return;
+      pickRoute = mode;
+      shotAwaiting = false;
+      closeSheet();
+      $('#fileAlbum').click();
+    });
+    $('#imText').addEventListener('click', () => {
+      if (isGemini) {
+        if (editingId) { toast('正在编辑已有题目，先点「取消」退出编辑'); return; }
+        openQueueTextSheet();
+      } else {
+        closeSheet();
+        setManualFormOpen(true);
+        setTimeout(() => {
+          const ft = $('#fText');
+          if (ft) { ft.scrollIntoView({ behavior: 'smooth', block: 'center' }); ft.focus(); }
+        }, 120);
+        toast('粘贴题干后点下方「AI 讲解并填表」');
+      }
+    });
+    $('#imCancel').addEventListener('click', closeSheet);
   }
 
   async function savePendingForExternalAI(blobs) {
@@ -3042,6 +3219,7 @@
       return o;
     });
     visionStatus(`AI 拆出 ${qs.length} 题，已自动填好题干、选项、解析和复盘表，逐题校对后保存。`);
+    setManualFormOpen(true);
     if (qs.length === 1) {
       visionQuestions = [];
       visionSaved = [];
@@ -3143,6 +3321,7 @@
     clearPendingImage();
     resetPageState();
     visionStatus('已退出本次 AI 识题。');
+    setManualFormOpen(false);
     setTab('list');
   }
 
@@ -5114,37 +5293,34 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayRollover(); });
     window.addEventListener('pageshow', checkDayRollover);
 
-    $('#btnCam').addEventListener('click', () => { shotAwaiting = false; $('#fileCam').click(); });
-    $('#btnAlbum').addEventListener('click', () => { shotAwaiting = false; $('#fileAlbum').click(); });
+    const bEG = $('#btnEntryGemini'); if (bEG) bEG.addEventListener('click', () => openInputModeSheet('queueAI'));
+    const bEA = $('#btnEntryAPI'); if (bEA) bEA.addEventListener('click', () => openInputModeSheet('vision'));
     $('#btnShotAgain').addEventListener('click', shootNextFromBar);
     $('#btnShotGo').addEventListener('click', () => { startPausedShots(); });
     $('#btnShotDrop').addEventListener('click', dropPausedShots);
     const bShotQ = $('#btnShotQueueAI'); if (bShotQ) bShotQ.addEventListener('click', () => { savePendingForExternalAI(visionBlobs); });
     const bRetryQ = $('#btnRetryQueueAI'); if (bRetryQ) bRetryQ.addEventListener('click', () => { savePendingForExternalAI(visionLastBlobs); });
-    const bQAI = $('#btnQueueAI'); if (bQAI) bQAI.addEventListener('click', () => { if (editingId) { toast('正在编辑已有题目，先点「取消」退出编辑'); return; } if (visionBusy) { toast('正在处理图片，稍等'); return; } $('#fileQueueAI').click(); });
-    const fQAI = $('#fileQueueAI'); if (fQAI) fQAI.addEventListener('change', (e) => { handlePickedFiles(e.target, 'queueAI'); });
-    $('#btnPasteMode').addEventListener('click', () => { $('#fText').focus(); toast('粘贴题干后记得填模块和答案'); });
     $('#btnOcrClear').addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();
       clearPendingImage();
       resetPageState();
       resetVisionState();
-      $('#ocrStatus').textContent = '图片已移除，可以重新拍照或从相册选图。';
+      $('#ocrStatus').textContent = '点上方入口，选择拍照、选图或粘贴文字';
       toast('已移除图片');
     });
     $('#btnRetryVision').addEventListener('click', (e) => {
       e.preventDefault();
       retryVision();
     });
-    $('#fileCam').addEventListener('change', (e) => { handlePickedFiles(e.target, 'vision'); });
-    $('#fileAlbum').addEventListener('change', (e) => { handlePickedFiles(e.target, 'vision'); });
+    $('#fileCam').addEventListener('change', (e) => { handlePickedFiles(e.target, pickRoute); });
+    $('#fileAlbum').addEventListener('change', (e) => { handlePickedFiles(e.target, pickRoute); });
     const askAttachOnly = () => {
       if (editingId) { toast('正在编辑已有题目，先点「取消」退出编辑再配图导入 JSON'); return; }
       if (visionBusy || attachImageBusy) { toast('正在处理图片或识题，稍等一下'); return; }
       $('#fileAttach').click();
     };
-    $('#btnAttachOnly').addEventListener('click', askAttachOnly);
-    $('#btnJsonImg').addEventListener('click', askAttachOnly);
+    const bJsonImg = $('#btnJsonImg');
+    if (bJsonImg) bJsonImg.addEventListener('click', askAttachOnly);
     $('#btnJsonImgClear').addEventListener('click', () => {
       if (!pendingImage && !pendingPages.length) { toast('还没有配图'); return; }
       if (visionQuestions.length && visionSaved.some((v) => !v)) {

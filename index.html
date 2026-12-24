@@ -67,14 +67,17 @@
         <button class="btn primary sm" id="btnEditDone" type="button">保存并完成</button>
       </div>
       <div class="card tight">
-        <div class="btn-row three">
-          <button class="btn ghost" id="btnCam">拍照识题</button>
-          <button class="btn ghost" id="btnAlbum">相册选图</button>
-          <button class="btn ghost" id="btnPasteMode">粘贴文本</button>
+        <div class="add-entry-grid">
+          <button class="entry-btn primary" id="btnEntryGemini" type="button">
+            <span class="eb-title">用 Gemini 讲</span>
+            <span class="eb-sub">免 API · 同步电脑精讲</span>
+          </button>
+          <button class="entry-btn secondary" id="btnEntryAPI" type="button">
+            <span class="eb-title">用 API 讲</span>
+            <span class="eb-sub">现场调接口即时拆题</span>
+          </button>
         </div>
-        <button class="btn ghost" id="btnQueueAI" type="button" style="margin-top:8px;width:100%">存图等 AI 精讲（免 API · 同步到电脑）</button>
-        <button class="btn ghost" id="btnAttachOnly" type="button" style="margin-top:8px;width:100%">配原图（不调用 API，留给 JSON 导入）</button>
-        <div class="tiny muted" id="ocrStatus" style="margin-top:8px">拍照或选图后先框选；拍完第一张后会出现「＋ 再拍一张」按钮可接着拍下一页，会按顺序拼在一起交给 AI 拆题。相册一次选多张也会逐张框选。</div>
+        <div class="tiny muted" id="ocrStatus" style="margin-top:10px">点上方入口，选择拍照、选图或粘贴文字</div>
         <div class="vision-retry" id="visionRetry" hidden>
           <span class="vr-t" id="visionRetryText">图片已保留，不用重新拍</span>
           <button class="btn ghost sm" id="btnRetryQueueAI" type="button">改存等精讲</button>
@@ -105,6 +108,9 @@
         </div>
       </div>
 
+      <details class="adv manual-wrap" id="manualFormWrap">
+        <summary class="card tight manual-sum">手动录入 / 校对表单</summary>
+        <div class="manual-body">
       <div class="h2"><span>题目信息</span></div>
       <div class="card">
         <div class="field"><label>正确答案</label><div class="seg" id="fCorrect"></div></div>
@@ -155,6 +161,8 @@
         </div>
         <div class="hint" id="apiHint"></div>
       </div>
+        </div>
+      </details>
 
       <details class="adv card tight">
         <summary>粘贴 JSON（豆包整理好的结果）</summary>
