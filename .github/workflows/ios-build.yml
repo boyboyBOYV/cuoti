@@ -25,12 +25,22 @@ jobs:
           xcodebuild -version
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          set -e
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          echo "/tmp/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+          /tmp/xcodegen/xcodegen/bin/xcodegen --version
 
       - name: Generate Xcode project
         run: |
+          set -e
           cd ios
           xcodegen generate
+          grep -q "com.apple.widgetkit-extension" CuotiWidget/Info.plist
+          grep -q "NSCameraUsageDescription" Cuoti/Info.plist
+          grep -q "group.com.boyboyboyv.cuoti" Cuoti/Cuoti.entitlements
+          echo "Verified Info.plist and entitlements preserved intact."
 
       - name: Select available iOS Simulator
         id: sim
@@ -63,7 +73,8 @@ jobs:
             -project ios/Cuoti.xcodeproj \
             -scheme Cuoti \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO
 
       - name: Build unsigned Release IPA (iphoneos)
         run: |
