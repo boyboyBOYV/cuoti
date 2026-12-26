@@ -70,11 +70,14 @@ final class SupabaseService {
         return String((0..<length).map { _ in chars.randomElement()! })
     }
 
-    private func baseHeaders(contentType: String? = "application/json") -> [String: String] {
+    private func baseHeaders(space: String? = nil, contentType: String? = "application/json") -> [String: String] {
         var h: [String: String] = [
             "apikey": anonKey,
             "Authorization": "Bearer \(anonKey)"
         ]
+        if let sp = space?.trimmingCharacters(in: .whitespacesAndNewlines), !sp.isEmpty {
+            h["x-space-code"] = sp
+        }
         if let ct = contentType { h["Content-Type"] = ct }
         return h
     }
@@ -101,7 +104,7 @@ final class SupabaseService {
             ]
             guard let url = comps?.url else { throw SyncError.invalidURL }
             var req = URLRequest(url: url)
-            for (k, v) in baseHeaders() { req.setValue(v, forHTTPHeaderField: k) }
+            for (k, v) in baseHeaders(space: trimmed) { req.setValue(v, forHTTPHeaderField: k) }
 
             let (data, resp) = try await session.data(for: req)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -127,7 +130,7 @@ final class SupabaseService {
         ]
         guard let url = comps?.url else { throw SyncError.invalidURL }
         var req = URLRequest(url: url)
-        for (k, v) in baseHeaders() { req.setValue(v, forHTTPHeaderField: k) }
+        for (k, v) in baseHeaders(space: space) { req.setValue(v, forHTTPHeaderField: k) }
 
         let (data, resp) = try await session.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -153,7 +156,7 @@ final class SupabaseService {
 
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
-            for (k, v) in baseHeaders(contentType: "image/jpeg") { req.setValue(v, forHTTPHeaderField: k) }
+            for (k, v) in baseHeaders(space: space, contentType: "image/jpeg") { req.setValue(v, forHTTPHeaderField: k) }
             req.setValue("true", forHTTPHeaderField: "x-upsert")
             req.httpBody = rawData
 
@@ -204,7 +207,7 @@ final class SupabaseService {
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        for (k, v) in baseHeaders() { req.setValue(v, forHTTPHeaderField: k) }
+        for (k, v) in baseHeaders(space: space) { req.setValue(v, forHTTPHeaderField: k) }
         req.setValue("resolution=merge-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
         req.httpBody = try JSONEncoder().encode(UpsertBody(space: space, qid: q.id, payload: q, updated_at: q.u ?? nowMs))
 
@@ -233,7 +236,7 @@ final class SupabaseService {
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        for (k, v) in baseHeaders() { req.setValue(v, forHTTPHeaderField: k) }
+        for (k, v) in baseHeaders(space: space) { req.setValue(v, forHTTPHeaderField: k) }
         req.setValue("resolution=merge-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
         req.httpBody = try JSONEncoder().encode(
             TombstoneRow(space: space, qid: id, payload: TombstonePayload(id: id, deleted: true, u: nowMs), updated_at: nowMs)
@@ -252,7 +255,8 @@ final class SupabaseService {
         guard !valid.isEmpty, let url = URL(string: "\(baseURL)/storage/v1/object/\(bucket)") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "DELETE"
-        for (k, v) in baseHeaders() { req.setValue(v, forHTTPHeaderField: k) }
+        let delSpace = valid.first?.split(separator: "/").first.map(String.init)
+        for (k, v) in baseHeaders(space: delSpace) { req.setValue(v, forHTTPHeaderField: k) }
         req.httpBody = try? JSONEncoder().encode(["prefixes": valid])
         _ = try? await session.data(for: req)
     }

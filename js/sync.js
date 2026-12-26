@@ -289,7 +289,27 @@
   let timer = null;
   let pushing = false;
   let sig = new Map();
+  let syncPingPending = false;
+  let syncPingTimer = null;
   let onChange = function () {};
+
+  function sendSyncSignal() {
+    if (!sb || !channel) return;
+    if (getCfg().status !== 'live') { syncPingPending = true; return; }
+    try {
+      const r = channel.send({ type: 'broadcast', event: 'sync', payload: { t: Date.now() } });
+      if (r && r.catch) r.catch(() => {});
+    } catch (_) {}
+  }
+
+  function onSyncBroadcast() {
+    if (!isOn()) return;
+    if (syncPingTimer) clearTimeout(syncPingTimer);
+    syncPingTimer = setTimeout(() => {
+      syncPingTimer = null;
+      pullAll().catch(() => {});
+    }, 300);
+  }
 
   function isOn() { return !!getCfg().space && !!sb; }
 
@@ -463,7 +483,10 @@
       await pushQuestion(q);
       n += 1;
     }
-    if (n) await DB.saveIndex(idx);
+    if (n) {
+      await DB.saveIndex(idx);
+      sendSyncSignal();
+    }
     snapshot(idx);
     setCfg({ lastCount: idx.questions.length, lastAt: new Date().toISOString() });
     return n;
@@ -479,6 +502,7 @@
       updated_at: now
     }, { onConflict: 'space,qid' });
     if (r.error) throw r.error;
+    sendSyncSignal();
   }
 
   function snapshot(idx) {
@@ -515,7 +539,10 @@
       for (const id of gone) {
         try { await deleteRow(id); sig.delete(id); } catch (e) { /* 断网稍后再删 */ }
       }
-      if (changed.length || gone.length) setCfg({ lastAt: new Date().toISOString(), lastCount: idx.questions.length });
+      if (changed.length || gone.length) {
+        setCfg({ lastAt: new Date().toISOString(), lastCount: idx.questions.length });
+        sendSyncSignal();
+      }
     } finally {
       pushing = false;
     }
@@ -568,14 +595,21 @@
       setCfg({ status: 'connecting', lastErr: '' });
       await loadSdk();
       if (!sb) {
-        sb = root.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+        sb = root.supabase.createClient(SUPA_URL, SUPA_KEY, {
+          global: { headers: { 'x-space-code': c.space } },
+          auth: { persistSession: false, autoRefreshToken: false }
+        });
       }
       await pullAll();
       if (channel) { try { sb.removeChannel(channel); } catch (e) { /* ignore */ } }
       channel = sb.channel('cuoti-' + c.space)
         .on('postgres_changes', { event: '*', schema: 'public', table: TABLE, filter: 'space=eq.' + c.space }, onRemote)
+        .on('broadcast', { event: 'sync' }, onSyncBroadcast)
         .subscribe((st) => {
-          if (st === 'SUBSCRIBED') setCfg({ status: 'live' });
+          if (st === 'SUBSCRIBED') {
+            setCfg({ status: 'live' });
+            if (syncPingPending) { syncPingPending = false; sendSyncSignal(); }
+          }
           else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') {
             setCfg({ status: 'connecting' });
             setTimeout(() => {

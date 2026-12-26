@@ -113,18 +113,6 @@
     }
   }
   window.gcOrphanImages = gcOrphanImages;
-  function genSpaceCode() {
-    const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
-    let out = '';
-    try {
-      const buf = new Uint8Array(16);
-      crypto.getRandomValues(buf);
-      for (let i = 0; i < buf.length; i++) out += chars[buf[i] % chars.length];
-    } catch (_) {
-      for (let j = 0; j < 16; j++) out += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return out;
-  }
   function getScheduler() {
     try { return localStorage.getItem('cuoti.scheduler') === 'fsrs' ? 'fsrs' : 'classic'; } catch (_) { return 'classic'; }
   }
@@ -5168,13 +5156,6 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
           if (line) line.textContent = `下次复盘 ${nr.next_review}（${nr.interval_days} 天后）${q.status === '已掌握' ? ' · 已掌握，退出队列' : ''} · FSRS 已调整`;
           $$('[data-fsrs-rate]').forEach((b) => { b.style.outline = b === fsrsBtn ? '2px solid currentColor' : ''; });
         }
-        return;
-      }
-
-      if (e.target.id === 'btnCloudGenSpace') {
-        const code = genSpaceCode();
-        if ($('#cloudSpace')) $('#cloudSpace').value = code;
-        toast('已生成 16 位随机空间码，点「保存并连接」生效');
         return;
       }
 

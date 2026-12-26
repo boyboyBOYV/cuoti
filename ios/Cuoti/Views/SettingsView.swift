@@ -39,13 +39,6 @@ struct SettingsView: View {
                         .autocorrectionDisabled()
                 }
 
-                Button {
-                    state.spaceCode = SupabaseService.generateSpaceCode()
-                    Haptics.light()
-                } label: {
-                    Label("生成 16 位随机空间码", systemImage: "key.fill")
-                }
-
                 Toggle("自动双向同步", isOn: $s.autoSync)
 
                 HStack {
