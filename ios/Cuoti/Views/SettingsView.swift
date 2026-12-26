@@ -238,7 +238,7 @@ struct SettingsView: View {
                 HStack {
                     Text("版本")
                     Spacer()
-                    Text("v2.0.0（SwiftUI 原生精品版）")
+                    Text("v2.0.1（SwiftUI 原生精品版）")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
