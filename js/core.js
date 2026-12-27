@@ -345,7 +345,7 @@
     return list;
   }
 
-  function applyReview(q, result, today) {
+  function applyReview(q, result, today, elapsedSec) {
     today = today || todayStr();
     if (result === 'correct') {
       q.consecutive_correct = (q.consecutive_correct || 0) + 1;
@@ -360,7 +360,9 @@
     q.review_count = (q.review_count || 0) + 1;
     q.next_review = addDays(today, INTERVALS[q.interval_index]);
     if (!Array.isArray(q.review_history)) q.review_history = [];
-    q.review_history.push({ date: today, result, next_review: q.next_review });
+    const entry = { date: today, result, next_review: q.next_review };
+    if (Number.isFinite(elapsedSec) && elapsedSec > 0) entry.elapsed_sec = Math.round(elapsedSec);
+    q.review_history.push(entry);
     return {
       status: q.status,
       next_review: q.next_review,

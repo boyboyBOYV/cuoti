@@ -29,17 +29,19 @@ struct ReviewHistoryEntry: Codable, Equatable, Hashable {
     var rating: Int?
     var next_review: String?
     var engine: String?
+    var elapsed_sec: Int?
 
-    init(date: String, result: String, rating: Int? = nil, next_review: String? = nil, engine: String? = nil) {
+    init(date: String, result: String, rating: Int? = nil, next_review: String? = nil, engine: String? = nil, elapsed_sec: Int? = nil) {
         self.date = date
         self.result = result
         self.rating = rating
         self.next_review = next_review
         self.engine = engine
+        self.elapsed_sec = elapsed_sec
     }
 
     enum CodingKeys: String, CodingKey {
-        case date, result, rating, next_review, engine
+        case date, result, rating, next_review, engine, elapsed_sec
     }
 
     init(from decoder: Decoder) throws {
@@ -49,6 +51,7 @@ struct ReviewHistoryEntry: Codable, Equatable, Hashable {
         rating = try? c.decodeIfPresent(Int.self, forKey: .rating)
         next_review = try? c.decodeIfPresent(String.self, forKey: .next_review)
         engine = try? c.decodeIfPresent(String.self, forKey: .engine)
+        elapsed_sec = try? c.decodeIfPresent(Int.self, forKey: .elapsed_sec)
     }
 }
 

@@ -90,7 +90,7 @@
     };
   }
 
-  function apply(q, rating, today) {
+  function apply(q, rating, today, elapsedSec) {
     const res = compute(q, rating, today);
     q.fsrs = { s: res.s, d: res.d, last: res.last };
     if (rating === 1) {
@@ -107,13 +107,15 @@
     q.review_count = (q.review_count || 0) + 1;
     q.next_review = res.next_review;
     if (!Array.isArray(q.review_history)) q.review_history = [];
-    q.review_history.push({
+    const entry = {
       date: today,
       result: rating === 1 ? 'incorrect' : 'correct',
       rating,
       next_review: res.next_review,
       engine: 'fsrs'
-    });
+    };
+    if (Number.isFinite(elapsedSec) && elapsedSec > 0) entry.elapsed_sec = Math.round(elapsedSec);
+    q.review_history.push(entry);
     return {
       status: q.status,
       next_review: res.next_review,

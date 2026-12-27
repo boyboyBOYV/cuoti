@@ -73,6 +73,7 @@
   }
 
   function openSheet(html) {
+    reviewTimerReset();
     inkCleanup();
     $('#sheetBody').innerHTML = html;
     $('#sheetWrap').classList.add('on');
@@ -120,6 +121,7 @@
     try { localStorage.setItem('cuoti.scheduler', v === 'fsrs' ? 'fsrs' : 'classic'); } catch (_) {}
   }
   function closeSheet() {
+    reviewTimerReset();
     inkCleanup();
     revokeSheetImgUrls();
     inReviewSession = false;
@@ -681,7 +683,7 @@
       `<span class="chip">正确 ${esc(q.correct_answer)}</span>`
     ].join('');
     const hist = (q.review_history || []).slice().reverse().map((h) => `
-      <div class="t"><span class="muted">${esc(h.date)}</span><span>${h.result === 'correct' ? '记得' : '不记得'}</span><span class="muted">→ ${esc(h.next_review)}</span></div>`).join('') || '<div class="t muted">还没有复盘记录</div>';
+      <div class="t"><span class="muted">${esc(h.date)}</span><span>${h.result === 'correct' ? '记得' : '不记得'}</span>${h.elapsed_sec ? `<span class="muted">${esc(fmtSec(h.elapsed_sec))}</span>` : ''}<span class="muted">→ ${esc(h.next_review)}</span></div>`).join('') || '<div class="t muted">还没有复盘记录</div>';
 
     openSheet(`
       <div class="sheet-head"><div class="t">${esc(q.module)} · ${esc(q.question_type)}${inSet ? ` · 题组第 ${pos + 1}/${mates.length} 题` : ''}</div><button class="x" data-close>✕</button></div>
@@ -716,7 +718,132 @@
   }
 
   /* ---------- 答题会话（粉笔式：选项作答 → 立刻判对错） ---------- */
-  const session = { queue: [], pos: 0, ok: 0, bad: 0, wrongIds: [], startAt: 0, answered: false };
+  const REVIEW_TIME_TARGET = {
+    '常识判断': 30,
+    '政治理论': 35,
+    '言语理解': 50,
+    '判断推理': 55,
+    '图推': 50,
+    '资料分析': 75,
+    '数量关系': 90
+  };
+  const DEFAULT_TIME_TARGET = 60;
+  function reviewTimeTargetOf(q) {
+    return REVIEW_TIME_TARGET[q && q.module] || DEFAULT_TIME_TARGET;
+  }
+  function fmtClock(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    const p = (n) => String(n).padStart(2, '0');
+    return h > 0 ? `${h}:${p(m)}:${p(r)}` : `${p(m)}:${p(r)}`;
+  }
+  function fmtSec(sec) {
+    const s = Math.max(1, Math.round(sec || 0));
+    if (s < 60) return `${s} 秒`;
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return r ? `${m} 分 ${r} 秒` : `${m} 分`;
+  }
+
+  const reviewTimer = {
+    intervalId: null,
+    elapsedMs: 0,
+    startedAt: 0,
+    running: false,
+    paused: false,
+    stopped: false,
+    autoPaused: false,
+    targetSec: DEFAULT_TIME_TARGET
+  };
+  function reviewTimerGetMs() {
+    return reviewTimer.elapsedMs + (reviewTimer.running ? Math.max(0, Date.now() - reviewTimer.startedAt) : 0);
+  }
+  function reviewTimerRender() {
+    const el = $('#reviewTimer');
+    if (!el) return;
+    const sec = Math.floor(reviewTimerGetMs() / 1000);
+    const target = reviewTimer.targetSec || DEFAULT_TIME_TARGET;
+    const overThreshold = Math.round(target * 1.5);
+    el.classList.toggle('warn', sec >= target && sec < overThreshold);
+    el.classList.toggle('over', sec >= overThreshold);
+    el.classList.toggle('paused', reviewTimer.paused && !reviewTimer.stopped);
+    el.classList.toggle('done', reviewTimer.stopped);
+    const ico = reviewTimer.paused && !reviewTimer.stopped ? '<span class="rt-ico" aria-hidden="true">⏸</span>' : '<span class="rt-ico" aria-hidden="true"></span>';
+    el.innerHTML = `${ico}<span class="rt-txt">${fmtClock(sec)}</span>`;
+    if (reviewTimer.stopped) {
+      el.title = `本题用时 ${fmtClock(sec)}（参考 ${target} 秒）`;
+      el.setAttribute('aria-label', `本题用时 ${fmtSec(sec)}`);
+      el.disabled = true;
+    } else if (reviewTimer.paused) {
+      el.title = `已暂停 · 参考用时 ${target} 秒 · 点击继续`;
+      el.setAttribute('aria-label', `计时已暂停，${fmtClock(sec)}，点击继续`);
+      el.disabled = false;
+    } else {
+      el.title = `参考用时 ${target} 秒 · 点击暂停/继续`;
+      el.setAttribute('aria-label', `本题计时 ${fmtClock(sec)}，参考 ${target} 秒，点击暂停`);
+      el.disabled = false;
+    }
+  }
+  function reviewTimerStart(targetSec) {
+    reviewTimerReset();
+    reviewTimer.targetSec = Number(targetSec) > 0 ? Number(targetSec) : DEFAULT_TIME_TARGET;
+    reviewTimer.startedAt = Date.now();
+    reviewTimer.running = true;
+    reviewTimer.intervalId = setInterval(reviewTimerRender, 250);
+    reviewTimerRender();
+  }
+  function reviewTimerPause(isAuto) {
+    if (!reviewTimer.running || reviewTimer.stopped) return;
+    reviewTimer.elapsedMs += Math.max(0, Date.now() - reviewTimer.startedAt);
+    reviewTimer.running = false;
+    reviewTimer.paused = true;
+    reviewTimer.autoPaused = !!isAuto;
+    if (reviewTimer.intervalId) { clearInterval(reviewTimer.intervalId); reviewTimer.intervalId = null; }
+    reviewTimerRender();
+  }
+  function reviewTimerResume() {
+    if (reviewTimer.stopped || reviewTimer.running) return;
+    reviewTimer.startedAt = Date.now();
+    reviewTimer.running = true;
+    reviewTimer.paused = false;
+    reviewTimer.autoPaused = false;
+    if (reviewTimer.intervalId) clearInterval(reviewTimer.intervalId);
+    reviewTimer.intervalId = setInterval(reviewTimerRender, 250);
+    reviewTimerRender();
+  }
+  function reviewTimerToggle() {
+    if (reviewTimer.stopped) return;
+    if (reviewTimer.running) reviewTimerPause(false);
+    else reviewTimerResume();
+  }
+  function reviewTimerStop() {
+    if (!reviewTimer.stopped) {
+      if (reviewTimer.running) {
+        reviewTimer.elapsedMs += Math.max(0, Date.now() - reviewTimer.startedAt);
+      }
+      if (reviewTimer.intervalId) { clearInterval(reviewTimer.intervalId); reviewTimer.intervalId = null; }
+      reviewTimer.running = false;
+      reviewTimer.paused = false;
+      reviewTimer.stopped = true;
+      reviewTimer.autoPaused = false;
+      reviewTimerRender();
+    }
+    return Math.max(1, Math.round(reviewTimer.elapsedMs / 1000));
+  }
+  function reviewTimerReset() {
+    if (reviewTimer.intervalId) { clearInterval(reviewTimer.intervalId); reviewTimer.intervalId = null; }
+    reviewTimer.elapsedMs = 0;
+    reviewTimer.startedAt = 0;
+    reviewTimer.running = false;
+    reviewTimer.paused = false;
+    reviewTimer.stopped = false;
+    reviewTimer.autoPaused = false;
+    reviewTimer.targetSec = DEFAULT_TIME_TARGET;
+  }
+
+  const session = { queue: [], pos: 0, ok: 0, bad: 0, wrongIds: [], timings: [], startAt: 0, answered: false };
 
   const dueIds = () => L.dueList(state.idx.questions, state.today).map((q) => q.id);
 
@@ -730,6 +857,7 @@
       session.queue = ids;
     }
     session.pos = 0; session.ok = 0; session.bad = 0; session.wrongIds = [];
+    session.timings = []; session._finished = false; session._lastFsrsSnap = null;
     session.startAt = Date.now(); session.answered = false;
     renderReview();
   }
@@ -756,10 +884,11 @@
     const setLabel = mates.length > 1 ? ` · 题组 ${pos + 1}/${mates.length}` : '';
     const material = setMaterialOf(q);
     const hideMatWithImg = groupHasImage(q);
+    const target = reviewTimeTargetOf(q);
     openSheet(`
       <div class="sheet-head">
         <div class="t">${esc(q.module)} · ${esc(q.question_type)}${setLabel}</div>
-        <div class="head-right">${IS_IOS ? '<button class="ink-exit" id="btnInkExit" type="button" aria-label="退出手写">✕</button>' : ''}<span class="progress">${session.pos + 1}/${session.queue.length}</span>${IS_IOS ? '<button class="ink-toggle" id="btnInk" type="button"></button>' : ''}<button class="x" data-close>✕</button></div>
+        <div class="head-right">${IS_IOS ? '<button class="ink-exit" id="btnInkExit" type="button" aria-label="退出手写">✕</button>' : ''}<button class="review-timer" id="reviewTimer" type="button" title="参考用时 ${target} 秒 · 点击暂停/继续" aria-label="本题计时"></button><span class="progress">${session.pos + 1}/${session.queue.length}</span>${IS_IOS ? '<button class="ink-toggle" id="btnInk" type="button"></button>' : ''}<button class="x" data-close>✕</button></div>
       </div>
       <div class="card">
         <div class="qimg" id="reviewImg"></div>
@@ -771,6 +900,7 @@
       ${IS_IOS ? '' : `<div class="hint" id="reviewTip" style="text-align:center">${canPick ? '选一个答案，立刻判对错' : '本题没有录选项，看答案后自评'}</div>`}
       ${IS_IOS ? '<canvas id="inkCanvas" class="ink-canvas" aria-hidden="true"></canvas>' : ''}
     `);
+    reviewTimerStart(target);
     loadQImage(q, '#reviewImg', IS_IOS);
     if (IS_IOS) setupInk();
     if (IS_IOS) setInkActive(true);
@@ -1633,6 +1763,7 @@
     const q = findQ(session.queue[session.pos]);
     if (!q) return;
     session.answered = true;
+    const elapsedSec = reviewTimerStop();
     const ca = answerKey(q.correct_answer);
     const right = ca === answerKey(k);
     $$('.exam-opt').forEach((b) => {
@@ -1643,10 +1774,11 @@
       else if (v === k) b.classList.add('bad');
       else b.classList.add('dim');
     });
-    await settle(right ? 'correct' : 'incorrect', k);
+    await settle(right ? 'correct' : 'incorrect', k, elapsedSec);
   }
 
   function showAnswerFallback() {
+    reviewTimerStop();
     const q = findQ(session.queue[session.pos]);
     if (!q) return;
     $('#fb').innerHTML = `<div class="card tight"><div class="ans-line"><span class="chip">正确答案 ${esc(q.correct_answer)}</span><span class="chip gray">我原先 ${esc(q.user_answer || '未作答')}</span></div></div>
@@ -1655,14 +1787,18 @@
     if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); });
   }
 
-  async function settle(result, picked) {
+  async function settle(result, picked, elapsedSec) {
     const q = findQ(session.queue[session.pos]);
     if (!q) return;
+    const sec = Number.isFinite(elapsedSec) && elapsedSec > 0 ? Math.round(elapsedSec) : reviewTimerStop();
+    const target = reviewTimeTargetOf(q);
     const useFsrs = getScheduler() === 'fsrs' && window.CuotiFSRS;
-    const prevSnapshot = useFsrs ? { fsrs: q.fsrs ? Object.assign({}, q.fsrs) : null, consecutive_correct: q.consecutive_correct, interval_index: q.interval_index, status: q.status, next_review: q.next_review, review_count: q.review_count, histLen: (q.review_history || []).length } : null;
+    const timingIdx = session.timings.length;
+    const prevSnapshot = useFsrs ? { fsrs: q.fsrs ? Object.assign({}, q.fsrs) : null, consecutive_correct: q.consecutive_correct, interval_index: q.interval_index, status: q.status, next_review: q.next_review, review_count: q.review_count, histLen: (q.review_history || []).length, elapsed_sec: sec, timingIdx } : null;
     const r = useFsrs
-      ? window.CuotiFSRS.apply(q, result === 'correct' ? 3 : 1, state.today)
-      : L.applyReview(q, result, state.today);
+      ? window.CuotiFSRS.apply(q, result === 'correct' ? 3 : 1, state.today, sec)
+      : L.applyReview(q, result, state.today, sec);
+    session.timings.push({ id: q.id, module: q.module, question_type: q.question_type, question_text: q.question_text, sec, target, right: result === 'correct' });
     await persist();
     if (result === 'correct') session.ok += 1;
     else { session.bad += 1; session.wrongIds.push(q.id); }
@@ -1680,10 +1816,12 @@
         <div class="fsrs-row">${prevs.map((p) => `<button type="button" class="fsrs-btn r${p.rating}" data-fsrs-rate="${p.rating}">${labels[p.rating]}<span>${p.days}天后</span></button>`).join('')}</div>`;
     }
     session._lastFsrsSnap = prevSnapshot;
+    const timeNote = `本题用时 ${fmtSec(sec)}${sec > target ? `（超参考 ${sec - target} 秒）` : `（参考 ${target} 秒内）`}`;
     $('#fb').innerHTML = `
       <div class="fb ${right ? 'ok' : 'bad'}">
         <div class="fb-t">${right ? '回答正确' : '回答错误'}</div>
         <div class="fb-s">${right ? `正确答案 ${esc(q.correct_answer)}` : `${picked ? `你选了 ${esc(picked)}，` : ''}正确答案是 ${esc(q.correct_answer)}`}</div>
+        <div class="fb-n">${esc(timeNote)}</div>
         <div class="fb-n" id="fbNextLine">下次复盘 ${esc(r.next_review)}（${r.interval_days} 天后）${q.status === '已掌握' ? ' · 已掌握，退出队列' : ''}${useFsrs ? ' · FSRS' : ''}</div>
       </div>
       ${fsrsBar}
@@ -1714,6 +1852,15 @@
     const total = session.ok + session.bad;
     const acc = total ? Math.round((session.ok / total) * 100) : 0;
     const wrong = session.wrongIds.map((id) => findQ(id)).filter(Boolean);
+    const timings = Array.isArray(session.timings) ? session.timings : [];
+    const ansTotalSec = timings.length
+      ? timings.reduce((a, x) => a + x.sec, 0)
+      : Math.max(1, Math.round((Date.now() - session.startAt) / 1000));
+    const avgSec = total ? Math.round(ansTotalSec / total) : 0;
+    const overCount = timings.filter((x) => x.sec > x.target).length;
+    const slowest = timings.length >= 2
+      ? timings.slice().sort((a, b) => b.sec - a.sec).slice(0, 3)
+      : [];
     openSheet(`
       <div class="sheet-head"><div class="t">本轮结束</div><button class="x" data-close>✕</button></div>
       <div class="card">
@@ -1724,9 +1871,21 @@
         </div>
         <div class="kv" style="margin-top:12px">
           <div class="k">正确率</div><div>${acc}%</div>
-          <div class="k">用时</div><div>${fmtDur(Date.now() - session.startAt)}</div>
+          <div class="k">答题总用时</div><div>${fmtSec(ansTotalSec)}</div>
+          <div class="k">平均每题</div><div>${total ? fmtSec(avgSec) : '—'}</div>
+          <div class="k">耗时达标</div><div>${overCount ? `${overCount} 题超参考时间` : '全部在参考时间内'}</div>
         </div>
       </div>
+      ${slowest.length
+        ? `<div class="h2"><span>耗时最慢</span></div>` + slowest.map((t) => {
+          const chipCls = t.sec >= Math.round(t.target * 1.5) ? 'red' : (t.sec > t.target ? 'amber' : 'gray');
+          return `
+          <button class="item" data-detail="${esc(t.id)}">
+            <div class="l1"><span class="mod">${esc(t.module)} · ${esc(t.question_type)}</span><span class="chip ${chipCls}">${esc(fmtSec(t.sec))}</span></div>
+            <div class="q">${esc(t.question_text)}</div>
+          </button>`;
+        }).join('')
+        : ''}
       ${wrong.length
         ? `<div class="h2"><span>本轮错题</span></div>` + wrong.map((q) => `
           <button class="item" data-detail="${esc(q.id)}">
@@ -5118,6 +5277,8 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         settle(self.dataset.self, ''); return;
       }
 
+      if (e.target.closest('#reviewTimer')) { reviewTimerToggle(); return; }
+
       if (e.target.id === 'btnShowAns') {
         if (ink.active && ink.tool !== 'hand') return;
         showAnswerFallback(); return;
@@ -5148,7 +5309,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
           q.next_review = snap.next_review;
           q.review_count = snap.review_count;
           if (Array.isArray(q.review_history)) q.review_history = q.review_history.slice(0, snap.histLen);
-          const nr = window.CuotiFSRS.apply(q, rating, state.today);
+          const nr = window.CuotiFSRS.apply(q, rating, state.today, snap.elapsed_sec);
+          if (Number.isInteger(snap.timingIdx) && session.timings[snap.timingIdx]) {
+            session.timings[snap.timingIdx].right = (rating !== 1);
+          }
           persist();
           renderNav();
           if (state.tab === 'today') renderToday();
@@ -5271,7 +5435,17 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         renderTop(); renderNav(); renderToday(); renderList(); if (state.tab === 'stats') renderStats();
       }
     };
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayRollover(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (inReviewSession && reviewTimer.running && !reviewTimer.stopped) reviewTimerPause(true);
+      } else {
+        checkDayRollover();
+        if (inReviewSession && reviewTimer.paused && reviewTimer.autoPaused && !reviewTimer.stopped) reviewTimerResume();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      if (inReviewSession && reviewTimer.running && !reviewTimer.stopped) reviewTimerPause(true);
+    });
     window.addEventListener('pageshow', checkDayRollover);
 
     const bEG = $('#btnEntryGemini'); if (bEG) bEG.addEventListener('click', () => openInputModeSheet('queueAI'));
