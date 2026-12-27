@@ -125,6 +125,7 @@
     inkCleanup();
     revokeSheetImgUrls();
     inReviewSession = false;
+    session.activeSet = null;
     $('#sheetWrap').classList.remove('on');
     $('#sheetWrap').setAttribute('aria-hidden', 'true');
     state.currentId = null;
@@ -249,7 +250,8 @@
       <div class="tile"><div class="n">${st.pending}</div><div class="k">待二刷</div></div>
       <div class="tile"><div class="n">${st.mastered}</div><div class="k">已掌握</div></div>`;
 
-    const due = L.dueList(state.idx.questions, state.today);
+    let due = L.dueList(state.idx.questions, state.today);
+    due = groupReviewItems(due).flatMap((it) => (it.type === 'set' ? it.ids.map(findQ).filter(Boolean) : [findQ(it.id)].filter(Boolean)));
     if (state.tab === 'today') state.visibleIds = due.map((q) => q.id);
     if (!due.length) {
       $('#dueList').innerHTML = `<div class="empty"><div class="big">✓</div>今天没有到期错题<br><span class="tiny">按 D+1 / 3 / 7 / 14 / 30 的节奏，到了会自己冒出来</span></div>`;
@@ -478,6 +480,7 @@
         <div class="set-head">
           <div class="set-title">${esc(first.module)} · ${esc(first.set_title || '材料题组')}</div>
           <span class="chip gray">${members.length} 题</span>
+          <button class="btn ghost sm set-review-btn" type="button" data-review-set="${esc(first.id)}">二刷整篇</button>
         </div>
         <div class="set-sub">待二刷 ${members.length - done} · 已掌握 ${done}</div>
         ${material && !hasImg ? `<div class="set-material">${esc(material)}</div>` : ''}
@@ -707,10 +710,16 @@
       <div class="card">${formatExplanationHTML(q.explanation, q)}${q.fix ? `<div class="hint" style="margin-top:10px"><b>下次固定动作：</b>${esc(q.fix)}</div>` : ''}</div>
       <div class="h2" style="margin-top:4px"><span>复盘记录</span></div>
       <div class="card tight timeline">${hist}</div>
+      ${inSet
+        ? `<button class="btn block primary" data-review-set="${esc(q.id)}" style="margin-top:8px">二刷整篇（${mates.length} 题）</button>
       <div class="btn-row" style="margin-top:8px">
-        <button class="btn primary" data-review="${esc(q.id)}">开始二刷</button>
+        <button class="btn ghost" data-review-single="${esc(q.id)}">只刷本题</button>
         <button class="btn ghost" data-copy="${esc(q.id)}">复制 Markdown</button>
-      </div>
+      </div>`
+        : `<div class="btn-row" style="margin-top:8px">
+        <button class="btn primary" data-review-single="${esc(q.id)}">开始二刷</button>
+        <button class="btn ghost" data-copy="${esc(q.id)}">复制 Markdown</button>
+      </div>`}
       <button class="btn block ghost" data-edit="${esc(q.id)}" style="margin-top:8px">编辑这道题</button>
       <button class="btn block danger" data-del="${esc(q.id)}" style="margin-top:8px">删除这道题</button>
     `);
@@ -730,6 +739,9 @@
   const DEFAULT_TIME_TARGET = 60;
   function reviewTimeTargetOf(q) {
     return REVIEW_TIME_TARGET[q && q.module] || DEFAULT_TIME_TARGET;
+  }
+  function reviewSetTargetOf(count) {
+    return 30 + 70 * Math.max(1, Number(count) || 1);
   }
   function fmtClock(sec) {
     const s = Math.max(0, Math.floor(sec || 0));
@@ -755,7 +767,10 @@
     paused: false,
     stopped: false,
     autoPaused: false,
-    targetSec: DEFAULT_TIME_TARGET
+    targetSec: DEFAULT_TIME_TARGET,
+    overSec: Math.round(DEFAULT_TIME_TARGET * 1.5),
+    prefix: '',
+    label: ''
   };
   function reviewTimerGetMs() {
     return reviewTimer.elapsedMs + (reviewTimer.running ? Math.max(0, Date.now() - reviewTimer.startedAt) : 0);
@@ -765,37 +780,65 @@
     if (!el) return;
     const sec = Math.floor(reviewTimerGetMs() / 1000);
     const target = reviewTimer.targetSec || DEFAULT_TIME_TARGET;
-    const overThreshold = Math.round(target * 1.5);
+    const overThreshold = reviewTimer.overSec || Math.round(target * 1.5);
+    const refLabel = reviewTimer.label || `参考 ${target >= 60 ? fmtSec(target) : target + ' 秒'}`;
     el.classList.toggle('warn', sec >= target && sec < overThreshold);
     el.classList.toggle('over', sec >= overThreshold);
     el.classList.toggle('paused', reviewTimer.paused && !reviewTimer.stopped);
     el.classList.toggle('done', reviewTimer.stopped);
     const ico = reviewTimer.paused && !reviewTimer.stopped ? '<span class="rt-ico" aria-hidden="true">⏸</span>' : '<span class="rt-ico" aria-hidden="true"></span>';
-    el.innerHTML = `${ico}<span class="rt-txt">${fmtClock(sec)}</span>`;
+    el.innerHTML = `${ico}<span class="rt-txt">${reviewTimer.prefix}${fmtClock(sec)}</span>`;
     if (reviewTimer.stopped) {
-      el.title = `本题用时 ${fmtClock(sec)}（参考 ${target} 秒）`;
-      el.setAttribute('aria-label', `本题用时 ${fmtSec(sec)}`);
+      el.title = `用时 ${fmtClock(sec)}（${refLabel}）`;
+      el.setAttribute('aria-label', `用时 ${fmtSec(sec)}`);
       el.disabled = true;
     } else if (reviewTimer.paused) {
-      el.title = `已暂停 · 参考用时 ${target} 秒 · 点击继续`;
+      el.title = `已暂停 · ${refLabel} · 点击继续`;
       el.setAttribute('aria-label', `计时已暂停，${fmtClock(sec)}，点击继续`);
       el.disabled = false;
     } else {
-      el.title = `参考用时 ${target} 秒 · 点击暂停/继续`;
-      el.setAttribute('aria-label', `本题计时 ${fmtClock(sec)}，参考 ${target} 秒，点击暂停`);
+      el.title = `${refLabel} · 点击暂停/继续`;
+      el.setAttribute('aria-label', `计时 ${fmtClock(sec)}，${refLabel}，点击暂停`);
       el.disabled = false;
     }
   }
-  function reviewTimerStart(targetSec) {
+  function reviewTimerStart(targetSec, opts) {
     reviewTimerReset();
-    reviewTimer.targetSec = Number(targetSec) > 0 ? Number(targetSec) : DEFAULT_TIME_TARGET;
+    opts = opts || {};
+    const t = Number(targetSec) > 0 ? Number(targetSec) : DEFAULT_TIME_TARGET;
+    reviewTimer.targetSec = t;
+    reviewTimer.overSec = Number(opts.overSec) > t ? Number(opts.overSec) : Math.round(t * 1.5);
+    reviewTimer.prefix = opts.prefix || '';
+    reviewTimer.label = opts.label || '';
     reviewTimer.startedAt = Date.now();
     reviewTimer.running = true;
     reviewTimer.intervalId = setInterval(reviewTimerRender, 250);
     reviewTimerRender();
   }
+  function flushActiveSetSubTime(restart) {
+    const set = session.activeSet;
+    if (!set || set.submitted) return;
+    if (set.subStartedAt > 0) {
+      const qid = set.ids[set.subPos];
+      if (qid) {
+        set.subTimesMs[qid] = (set.subTimesMs[qid] || 0) + Math.max(0, Date.now() - set.subStartedAt);
+      }
+      set.subStartedAt = 0;
+    }
+    if (restart && reviewTimer.running && !reviewTimer.stopped) {
+      set.subStartedAt = Date.now();
+    }
+  }
+  function resumeActiveSetSubTime() {
+    const set = session.activeSet;
+    if (!set || set.submitted) return;
+    if (reviewTimer.running && !reviewTimer.stopped && !set.subStartedAt) {
+      set.subStartedAt = Date.now();
+    }
+  }
   function reviewTimerPause(isAuto) {
     if (!reviewTimer.running || reviewTimer.stopped) return;
+    flushActiveSetSubTime(false);
     reviewTimer.elapsedMs += Math.max(0, Date.now() - reviewTimer.startedAt);
     reviewTimer.running = false;
     reviewTimer.paused = true;
@@ -809,6 +852,7 @@
     reviewTimer.running = true;
     reviewTimer.paused = false;
     reviewTimer.autoPaused = false;
+    resumeActiveSetSubTime();
     if (reviewTimer.intervalId) clearInterval(reviewTimer.intervalId);
     reviewTimer.intervalId = setInterval(reviewTimerRender, 250);
     reviewTimerRender();
@@ -820,6 +864,7 @@
   }
   function reviewTimerStop() {
     if (!reviewTimer.stopped) {
+      flushActiveSetSubTime(false);
       if (reviewTimer.running) {
         reviewTimer.elapsedMs += Math.max(0, Date.now() - reviewTimer.startedAt);
       }
@@ -841,25 +886,136 @@
     reviewTimer.stopped = false;
     reviewTimer.autoPaused = false;
     reviewTimer.targetSec = DEFAULT_TIME_TARGET;
+    reviewTimer.overSec = Math.round(DEFAULT_TIME_TARGET * 1.5);
+    reviewTimer.prefix = '';
+    reviewTimer.label = '';
   }
 
-  const session = { queue: [], pos: 0, ok: 0, bad: 0, wrongIds: [], timings: [], startAt: 0, answered: false };
+  function groupReviewItems(questions) {
+    const out = [];
+    const seen = new Map();
+    const rank = (x) => Number(x.set_index) || parseInt(x.question_no, 10) || 0;
+    for (const q of (questions || [])) {
+      if (!q || !q.id) continue;
+      const key = groupKeyOf(q);
+      if (!key) {
+        out.push({ type: 'single', id: q.id });
+        continue;
+      }
+      if (!seen.has(key)) {
+        const entry = { type: 'set', key, members: [] };
+        seen.set(key, entry);
+        out.push(entry);
+      }
+      seen.get(key).members.push(q);
+    }
+    return out.map((b) => {
+      if (b.type === 'single') return b;
+      const members = b.members.slice().sort((a, c) => rank(a) - rank(c) || String(a.id).localeCompare(String(c.id)));
+      if (members.length < 2) return { type: 'single', id: members[0].id };
+      const first = members[0];
+      return {
+        type: 'set',
+        key: b.key,
+        title: first.set_title || '材料题组',
+        module: first.module || '资料分析',
+        ids: members.map((m) => m.id)
+      };
+    });
+  }
 
-  const dueIds = () => L.dueList(state.idx.questions, state.today).map((q) => q.id);
+  const session = {
+    items: [],
+    queue: [],
+    pos: 0,
+    ok: 0,
+    bad: 0,
+    wrongIds: [],
+    timings: [],
+    setSummaries: [],
+    activeSet: null,
+    startAt: 0,
+    answered: false,
+    _finished: false,
+    _lastFsrsSnap: null,
+    _initialSubId: null
+  };
+
+  function sessionTotalQuestions() {
+    return (session.items || []).reduce((sum, it) => sum + (it.type === 'set' ? it.ids.length : 1), 0);
+  }
+  function sessionDoneQuestionsBefore(pos) {
+    let n = 0;
+    for (let i = 0; i < pos && i < session.items.length; i++) {
+      n += session.items[i].type === 'set' ? session.items[i].ids.length : 1;
+    }
+    return n;
+  }
+  function sessionRemainingQuestions() {
+    if (!inReviewSession || session._finished) return 0;
+    let rem = 0;
+    for (let i = session.pos; i < session.items.length; i++) {
+      const it = session.items[i];
+      if (i === session.pos && it.type === 'set' && session.activeSet && session.activeSet.submitted) continue;
+      if (i === session.pos && it.type === 'single' && session.answered) continue;
+      rem += it.type === 'set' ? it.ids.length : 1;
+    }
+    return rem;
+  }
+
+  function startReviewWithItems(items, initialSubId) {
+    if (!items || !items.length) { toast('今天没有到期错题'); return; }
+    session.items = items;
+    session.queue = items.flatMap((it) => (it.type === 'set' ? it.ids : [it.id]));
+    session.pos = 0;
+    session.ok = 0;
+    session.bad = 0;
+    session.wrongIds = [];
+    session.timings = [];
+    session.setSummaries = [];
+    session.activeSet = null;
+    session._finished = false;
+    session._lastFsrsSnap = null;
+    session._initialSubId = initialSubId || null;
+    session.startAt = Date.now();
+    session.answered = false;
+    renderReview();
+  }
 
   function startReview(fromId) {
-    const ids = dueIds();
+    const items = groupReviewItems(L.dueList(state.idx.questions, state.today));
     if (fromId) {
-      const i = ids.indexOf(fromId);
-      session.queue = i >= 0 ? ids.slice(i) : [fromId];
-    } else {
-      if (!ids.length) { toast('今天没有到期错题'); return; }
-      session.queue = ids;
+      const idx = items.findIndex((it) => (it.type === 'set' ? it.ids.includes(fromId) : it.id === fromId));
+      if (idx >= 0) {
+        startReviewWithItems(items.slice(idx), fromId);
+      } else {
+        startReviewWithItems([{ type: 'single', id: fromId }], null);
+      }
+      return;
     }
-    session.pos = 0; session.ok = 0; session.bad = 0; session.wrongIds = [];
-    session.timings = []; session._finished = false; session._lastFsrsSnap = null;
-    session.startAt = Date.now(); session.answered = false;
-    renderReview();
+    startReviewWithItems(items, null);
+  }
+
+  function startReviewSet(anyId) {
+    const q = findQ(anyId);
+    if (!q) return;
+    const mates = setMembersOf(q);
+    if (mates.length >= 2) {
+      startReviewWithItems([{
+        type: 'set',
+        key: groupKeyOf(q),
+        title: mates[0].set_title || '材料题组',
+        module: mates[0].module || '资料分析',
+        ids: mates.map((m) => m.id)
+      }], null);
+    } else {
+      startReviewSingle(anyId);
+    }
+  }
+
+  function startReviewSingle(id) {
+    if (!findQ(id)) return;
+    startReviewWithItems([{ type: 'single', id }], null);
   }
 
   function explainBlock(q) {
@@ -871,13 +1027,24 @@
       ${q.fix ? `<div class="hint"><b>下次固定动作：</b>${esc(q.fix)}</div>` : ''}`;
   }
 
+  function optionKeysOf(q) {
+    return q && q.options ? Object.keys(q.options).filter((k) => q.options[k] != null && String(q.options[k]).trim()) : [];
+  }
+
   function renderReview() {
-    const q = findQ(session.queue[session.pos]);
-    if (q) inReviewSession = true;
-    if (!q) return finishSession();
+    const item = session.items[session.pos];
+    if (!item) return finishSession();
+    if (item.type === 'set') {
+      renderSetReview(item);
+      return;
+    }
+    session.activeSet = null;
+    const q = findQ(item.id);
+    if (!q) { session.pos += 1; return renderReview(); }
+    inReviewSession = true;
     state.currentId = q.id;
     session.answered = false;
-    const keys = q.options ? Object.keys(q.options).filter((k) => q.options[k] != null && String(q.options[k]).trim()) : [];
+    const keys = optionKeysOf(q);
     const canPick = keys.length >= 2;
     const mates = setMembersOf(q);
     const pos = mates.findIndex((x) => x.id === q.id);
@@ -885,10 +1052,12 @@
     const material = setMaterialOf(q);
     const hideMatWithImg = groupHasImage(q);
     const target = reviewTimeTargetOf(q);
+    const totalQs = sessionTotalQuestions();
+    const curQNum = sessionDoneQuestionsBefore(session.pos) + 1;
     openSheet(`
       <div class="sheet-head">
         <div class="t">${esc(q.module)} · ${esc(q.question_type)}${setLabel}</div>
-        <div class="head-right">${IS_IOS ? '<button class="ink-exit" id="btnInkExit" type="button" aria-label="退出手写">✕</button>' : ''}<button class="review-timer" id="reviewTimer" type="button" title="参考用时 ${target} 秒 · 点击暂停/继续" aria-label="本题计时"></button><span class="progress">${session.pos + 1}/${session.queue.length}</span>${IS_IOS ? '<button class="ink-toggle" id="btnInk" type="button"></button>' : ''}<button class="x" data-close>✕</button></div>
+        <div class="head-right">${IS_IOS ? '<button class="ink-exit" id="btnInkExit" type="button" aria-label="退出手写">✕</button>' : ''}<button class="review-timer" id="reviewTimer" type="button" title="参考用时 ${target} 秒 · 点击暂停/继续" aria-label="本题计时"></button><span class="progress">${curQNum}/${totalQs}</span>${IS_IOS ? '<button class="ink-toggle" id="btnInk" type="button"></button>' : ''}<button class="x" data-close>✕</button></div>
       </div>
       <div class="card">
         <div class="qimg" id="reviewImg"></div>
@@ -904,6 +1073,407 @@
     loadQImage(q, '#reviewImg', IS_IOS);
     if (IS_IOS) setupInk();
     if (IS_IOS) setInkActive(true);
+  }
+
+  function renderSetReview(item) {
+    const qs = (item.ids || []).map(findQ).filter(Boolean);
+    if (qs.length < 2) {
+      if (qs.length === 1) {
+        session.items[session.pos] = { type: 'single', id: qs[0].id };
+        renderReview();
+      } else {
+        session.pos += 1;
+        renderReview();
+      }
+      return;
+    }
+    inReviewSession = true;
+    let subPos = 0;
+    if (session._initialSubId) {
+      const hit = qs.findIndex((x) => x.id === session._initialSubId);
+      if (hit >= 0) subPos = hit;
+      session._initialSubId = null;
+    }
+    const targetSec = reviewSetTargetOf(qs.length);
+    const set = {
+      key: item.key,
+      title: item.title || qs[0].set_title || '材料题组',
+      module: item.module || qs[0].module || '资料分析',
+      ids: qs.map((x) => x.id),
+      subPos,
+      picks: {},
+      subTimesMs: {},
+      subStartedAt: 0,
+      inkDrafts: {},
+      submitted: false,
+      results: {},
+      fsrsSnaps: {},
+      totalSec: 0,
+      targetSec
+    };
+    session.activeSet = set;
+    session.answered = false;
+    state.currentId = set.ids[subPos];
+    const material = setMaterialOf(qs[0]);
+    const hideMatWithImg = groupHasImage(qs[0]);
+    openSheet(`
+      <div class="sheet-head">
+        <div class="t">${esc(set.module)} · 套题（${qs.length} 题）</div>
+        <div class="head-right">${IS_IOS ? '<button class="ink-exit" id="btnInkExit" type="button" aria-label="退出手写">✕</button>' : ''}<button class="review-timer" id="reviewTimer" type="button"></button><span class="progress" id="setProgress"></span>${IS_IOS ? '<button class="ink-toggle" id="btnInk" type="button"></button>' : ''}<button class="x" data-close>✕</button></div>
+      </div>
+      ${(material || hideMatWithImg) ? `<div class="card tight" id="setPassageCard"><div class="qimg" id="reviewImg"></div>${material ? `<div class="qtext material-text"${hideMatWithImg ? ' data-hide-with-image="1" hidden' : ''}>${esc(material)}</div>` : ''}</div>` : ''}
+      <div class="set-nav-bar" id="setNavBar"></div>
+      <div id="setSummarySlot"></div>
+      <div id="setQSlot"></div>
+      <div id="fb"></div>
+      ${IS_IOS ? '<canvas id="inkCanvas" class="ink-canvas" aria-hidden="true"></canvas>' : ''}
+    `);
+    reviewTimerStart(targetSec, {
+      overSec: Math.round(targetSec * 1.25),
+      prefix: '套 ',
+      label: `整篇 ${qs.length} 题参考 ${fmtSec(targetSec)}`
+    });
+    set.subStartedAt = Date.now();
+    if (material || hideMatWithImg) loadQImage(qs[0], '#reviewImg', IS_IOS);
+    renderSetSub();
+    if (IS_IOS) setupInk();
+    if (IS_IOS) setInkActive(true);
+  }
+
+  function renderSetSub() {
+    const set = session.activeSet;
+    if (!set) return;
+    const q = findQ(set.ids[set.subPos]);
+    if (!q) return;
+    state.currentId = q.id;
+    const progEl = $('#setProgress');
+    if (progEl) {
+      progEl.textContent = session.items.length > 1
+        ? `套 ${set.subPos + 1}/${set.ids.length}`
+        : `第 ${set.subPos + 1}/${set.ids.length}`;
+    }
+
+    const navEl = $('#setNavBar');
+    if (navEl) {
+      navEl.innerHTML = set.ids.map((id, i) => {
+        const cls = ['set-nav-btn'];
+        let txt = String(i + 1);
+        if (!set.submitted) {
+          const p = set.picks[id];
+          if (p) { cls.push('picked'); txt = `${i + 1}·${p}`; }
+        } else {
+          const r = set.results[id] || {};
+          if (r.pendingSelf) txt = `${i + 1} ?`;
+          else {
+            cls.push(r.right ? 'ok' : 'bad');
+            txt = `${i + 1} ${r.right ? '✓' : '✕'}${r.sec ? ' ' + fmtClock(r.sec) : ''}`;
+          }
+        }
+        if (i === set.subPos) cls.push('on');
+        return `<button type="button" class="${cls.join(' ')}" data-set-sub="${i}">${esc(txt)}</button>`;
+      }).join('');
+    }
+
+    const keys = optionKeysOf(q);
+    const canPick = keys.length >= 2;
+    const picked = set.picks[q.id] || '';
+    const ca = answerKey(q.correct_answer);
+    const qSlot = $('#setQSlot');
+    if (qSlot) {
+      let optsHtml = '';
+      if (canPick) {
+        if (!set.submitted) {
+          optsHtml = `<div class="exam-opts">${keys.map((k) => `<button class="exam-opt${picked === k ? ' picked' : ''}" data-pick="${esc(k)}"><span class="letter">${esc(k)}</span><span class="txt">${esc(q.options[k])}</span></button>`).join('')}</div>`;
+        } else {
+          optsHtml = `<div class="exam-opts">${keys.map((k) => {
+            const isRight = ca === answerKey(k);
+            const c = isRight ? ' ok' : (picked === k ? ' bad' : ' dim');
+            return `<button class="exam-opt${c}" data-pick="${esc(k)}" disabled><span class="letter">${esc(k)}</span><span class="txt">${esc(q.options[k])}</span></button>`;
+          }).join('')}</div>`;
+        }
+      } else if (!set.submitted) {
+        optsHtml = `<div class="hint" style="margin-top:10px">本题未录选项，整篇交卷后对照解析自评。</div>`;
+      }
+      qSlot.innerHTML = `<div class="card">
+        <div class="tiny muted" style="margin-bottom:6px">第 ${set.subPos + 1} 题 · ${esc(q.question_type || '未分类')}</div>
+        <div class="qtext">${esc(q.question_text)}</div>
+        ${optsHtml}
+      </div>`;
+    }
+
+    const sumSlot = $('#setSummarySlot');
+    const fbSlot = $('#fb');
+    if (!set.submitted) {
+      if (sumSlot) sumSlot.innerHTML = '';
+      const pickableIds = set.ids.filter((id) => optionKeysOf(findQ(id)).length >= 2);
+      const pickedCount = pickableIds.filter((id) => !!set.picks[id]).length;
+      if (fbSlot) {
+        fbSlot.innerHTML = `<div class="set-actions">
+          <button class="btn ghost sm" id="btnSetPrev" type="button"${set.subPos === 0 ? ' disabled' : ''}>上一题</button>
+          <button class="btn primary" id="btnSubmitSet" type="button">整篇交卷（已选 ${pickedCount}/${pickableIds.length}）</button>
+          <button class="btn ghost sm" id="btnSetNext" type="button"${set.subPos >= set.ids.length - 1 ? ' disabled' : ''}>下一题</button>
+        </div>`;
+      }
+    } else {
+      const graded = set.ids.map((id) => set.results[id]).filter((r) => r && !r.pendingSelf);
+      const setOk = graded.filter((r) => r.right).length;
+      const cls = graded.length && setOk === graded.length ? 'ok' : (setOk === 0 ? 'bad' : 'mixed');
+      const overStr = set.totalSec > set.targetSec
+        ? `超参考 ${set.totalSec - set.targetSec} 秒`
+        : `参考 ${fmtSec(set.targetSec)} 内`;
+      if (sumSlot) {
+        sumSlot.innerHTML = `<div class="fb ${cls}">
+          <div class="fb-t">整篇交卷 · 答对 ${setOk}/${graded.length} 题</div>
+          <div class="fb-s">整篇用时 ${fmtSec(set.totalSec)}（${overStr}）</div>
+          <div class="fb-n">平均每题 ${fmtSec(Math.round(set.totalSec / set.ids.length))} · 点击上方题号切换各题解析</div>
+        </div>`;
+      }
+      const r = set.results[q.id] || {};
+      const lastItem = session.pos + 1 >= session.items.length;
+      if (fbSlot) {
+        if (r.pendingSelf) {
+          fbSlot.innerHTML = `<div class="card tight">
+            <div class="ans-line"><span class="chip">正确答案 ${esc(q.correct_answer)}</span><span class="chip gray">我原先 ${esc(q.user_answer || '未作答')}</span></div>
+            <div class="tiny muted" style="margin-top:6px">本题用时 ${r.sec ? fmtSec(r.sec) : '未单独停留'}</div>
+          </div>
+          <div class="btn-row" style="margin-bottom:10px">
+            <button class="btn green" data-set-self="correct" data-qid="${esc(q.id)}">答对了</button>
+            <button class="btn danger" data-set-self="incorrect" data-qid="${esc(q.id)}">答错了</button>
+          </div>
+          <div class="card ink-fb-exp">${explainBlock(q)}</div>
+          <button class="btn block primary" id="btnNext">${lastItem ? '完成本轮' : '下一题'}</button>`;
+        } else {
+          let fsrsBar = '';
+          const snap = set.fsrsSnaps[q.id];
+          if (r.useFsrs && r.right && snap && window.CuotiFSRS) {
+            const baseQ = Object.assign({}, q, { fsrs: snap.fsrs });
+            const prevs = window.CuotiFSRS.previewAll(baseQ, state.today);
+            const labels = { 1: '又错', 2: '蒙对', 3: '想起', 4: '秒杀' };
+            fsrsBar = `<div class="tiny muted" style="text-align:center;margin-top:8px">FSRS 自适应：按实际把握度微调下次间隔</div>
+              <div class="fsrs-row">${prevs.map((p) => `<button type="button" class="fsrs-btn r${p.rating}" data-fsrs-rate="${p.rating}" data-fsrs-qid="${esc(q.id)}">${labels[p.rating]}<span>${p.days}天后</span></button>`).join('')}</div>`;
+          }
+          fbSlot.innerHTML = `<div class="fb ${r.right ? 'ok' : 'bad'}">
+            <div class="fb-t">${r.right ? '回答正确' : '回答错误'}</div>
+            <div class="fb-s">${r.right ? `正确答案 ${esc(q.correct_answer)}` : `${r.picked ? `你选了 ${esc(r.picked)}，` : '未作答，'}正确答案是 ${esc(q.correct_answer)}`}</div>
+            <div class="fb-n">本题停留 ${r.sec ? fmtSec(r.sec) : '未单独停留'}</div>
+            <div class="fb-n" id="fbNextLine">下次复盘 ${esc(r.nextReview || '')}（${r.intervalDays || 1} 天后）${q.status === '已掌握' ? ' · 已掌握，退出队列' : ''}${r.useFsrs ? ' · FSRS' : ''}</div>
+          </div>
+          ${fsrsBar}
+          <div class="card ink-fb-exp">${explainBlock(q)}</div>
+          <button class="btn block primary" id="btnNext">${lastItem ? '完成本轮' : '下一题'}</button>`;
+        }
+      }
+    }
+    if (IS_IOS) inkSyncUI();
+  }
+
+  function switchSetSub(nextPos) {
+    const set = session.activeSet;
+    if (!set || nextPos < 0 || nextPos >= set.ids.length || nextPos === set.subPos) return;
+    if (IS_IOS && ink.canvas) {
+      set.inkDrafts[set.ids[set.subPos]] = inkCloneStrokes(ink.strokes);
+    }
+    if (!set.submitted && reviewTimer.running) {
+      flushActiveSetSubTime(false);
+    }
+    set.subPos = nextPos;
+    state.currentId = set.ids[nextPos];
+    if (!set.submitted && reviewTimer.running) {
+      set.subStartedAt = Date.now();
+    }
+    if (IS_IOS && ink.canvas) {
+      ink.strokes = inkCloneStrokes(set.inkDrafts[set.ids[nextPos]] || []);
+      ink.undoStack = [];
+      ink.redoStack = [];
+      ink.sel = null;
+      ink.lasso = null;
+      ink.drag = null;
+    }
+    renderSetSub();
+    if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); inkSyncUI(); });
+  }
+
+  function pickSetAnswer(k) {
+    const set = session.activeSet;
+    if (!set || set.submitted) return;
+    const qid = set.ids[set.subPos];
+    set.picks[qid] = k;
+    $$('#setQSlot .exam-opt').forEach((b) => {
+      b.classList.toggle('picked', b.dataset.pick === k);
+    });
+    const navBtn = $(`#setNavBar [data-set-sub="${set.subPos}"]`);
+    if (navBtn) {
+      navBtn.classList.add('picked');
+      navBtn.textContent = `${set.subPos + 1}·${k}`;
+    }
+    const pickableIds = set.ids.filter((id) => optionKeysOf(findQ(id)).length >= 2);
+    const pickedCount = pickableIds.filter((id) => !!set.picks[id]).length;
+    const subBtn = $('#btnSubmitSet');
+    if (subBtn) subBtn.textContent = `整篇交卷（已选 ${pickedCount}/${pickableIds.length}）`;
+  }
+
+  async function submitSetReview() {
+    const set = session.activeSet;
+    if (!set || set.submitted) return;
+    const pickableIds = set.ids.filter((id) => optionKeysOf(findQ(id)).length >= 2);
+    const unanswered = pickableIds.filter((id) => !set.picks[id]).length;
+    if (unanswered > 0 && !window.confirm(`还有 ${unanswered} 题未作答，确定现在整篇交卷？`)) return;
+
+    const totalSec = reviewTimerStop();
+    set.submitted = true;
+    set.totalSec = totalSec;
+    set.inkDrafts = {};
+    session.answered = true;
+
+    const useFsrs = getScheduler() === 'fsrs' && window.CuotiFSRS;
+    let firstWrongPos = -1;
+    let setOk = 0;
+    let gradedCount = 0;
+
+    set.ids.forEach((id, i) => {
+      const q = findQ(id);
+      if (!q) return;
+      const rawMs = set.subTimesMs[id] || 0;
+      const qSec = rawMs > 0 ? Math.max(1, Math.round(rawMs / 1000)) : 0;
+      const keys = optionKeysOf(q);
+      if (keys.length < 2) {
+        set.results[id] = { pendingSelf: true, sec: qSec };
+        return;
+      }
+      const picked = set.picks[id] || '';
+      const right = !!picked && answerKey(q.correct_answer) === answerKey(picked);
+      const timingIdx = session.timings.length;
+      const snap = useFsrs ? {
+        fsrs: q.fsrs ? Object.assign({}, q.fsrs) : null,
+        consecutive_correct: q.consecutive_correct,
+        interval_index: q.interval_index,
+        status: q.status,
+        next_review: q.next_review,
+        review_count: q.review_count,
+        histLen: (q.review_history || []).length,
+        elapsed_sec: qSec || undefined,
+        timingIdx
+      } : null;
+      const r = useFsrs
+        ? window.CuotiFSRS.apply(q, right ? 3 : 1, state.today, qSec || undefined)
+        : L.applyReview(q, right ? 'correct' : 'incorrect', state.today, qSec || undefined);
+      set.fsrsSnaps[id] = snap;
+      set.results[id] = {
+        right,
+        picked,
+        sec: qSec,
+        nextReview: r.next_review,
+        intervalDays: r.interval_days,
+        status: q.status,
+        useFsrs,
+        pendingSelf: false
+      };
+      if (qSec > 0) {
+        session.timings.push({
+          id: q.id,
+          module: q.module,
+          question_type: q.question_type,
+          question_text: q.question_text,
+          sec: qSec,
+          target: reviewTimeTargetOf(q),
+          right,
+          setKey: set.key
+        });
+      }
+      gradedCount += 1;
+      if (right) {
+        setOk += 1;
+        session.ok += 1;
+      } else {
+        session.bad += 1;
+        session.wrongIds.push(q.id);
+        if (firstWrongPos < 0) firstWrongPos = i;
+      }
+    });
+
+    const summary = {
+      key: set.key,
+      title: set.title,
+      module: set.module,
+      count: set.ids.length,
+      graded: gradedCount,
+      ok: setOk,
+      totalSec,
+      targetSec: set.targetSec,
+      firstId: set.ids[0]
+    };
+    set._summaryRef = summary;
+    session.setSummaries.push(summary);
+
+    await persist();
+    renderNav();
+    if (state.tab === 'today') renderToday();
+    if (IS_IOS && ink.active) inkDiscardDraft();
+    set.subPos = firstWrongPos >= 0 ? firstWrongPos : 0;
+    renderSetSub();
+    const sh = $('#sheet');
+    if (sh) sh.scrollTop = 0;
+    if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); });
+  }
+
+  async function settleSetSelf(qid, result) {
+    const set = session.activeSet;
+    if (!set || !set.submitted) return;
+    const q = findQ(qid);
+    const cur = set.results[qid];
+    if (!q || !cur || !cur.pendingSelf) return;
+    const useFsrs = getScheduler() === 'fsrs' && window.CuotiFSRS;
+    const right = result === 'correct';
+    const qSec = cur.sec || 0;
+    const timingIdx = session.timings.length;
+    const snap = useFsrs ? {
+      fsrs: q.fsrs ? Object.assign({}, q.fsrs) : null,
+      consecutive_correct: q.consecutive_correct,
+      interval_index: q.interval_index,
+      status: q.status,
+      next_review: q.next_review,
+      review_count: q.review_count,
+      histLen: (q.review_history || []).length,
+      elapsed_sec: qSec || undefined,
+      timingIdx
+    } : null;
+    const r = useFsrs
+      ? window.CuotiFSRS.apply(q, right ? 3 : 1, state.today, qSec || undefined)
+      : L.applyReview(q, result, state.today, qSec || undefined);
+    set.fsrsSnaps[qid] = snap;
+    set.results[qid] = {
+      right,
+      picked: '',
+      sec: qSec,
+      nextReview: r.next_review,
+      intervalDays: r.interval_days,
+      status: q.status,
+      useFsrs,
+      pendingSelf: false
+    };
+    if (qSec > 0) {
+      session.timings.push({
+        id: q.id,
+        module: q.module,
+        question_type: q.question_type,
+        question_text: q.question_text,
+        sec: qSec,
+        target: reviewTimeTargetOf(q),
+        right,
+        setKey: set.key
+      });
+    }
+    if (right) session.ok += 1;
+    else { session.bad += 1; session.wrongIds.push(q.id); }
+    if (set._summaryRef) {
+      set._summaryRef.graded += 1;
+      if (right) set._summaryRef.ok += 1;
+    }
+    await persist();
+    renderNav();
+    if (state.tab === 'today') renderToday();
+    renderSetSub();
+    if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); });
   }
 
   /* ---------- iOS 二刷手写层：全屏纸面演算（仅 iOS/iPadOS） ---------- */
@@ -1546,8 +2116,22 @@
     const btn = $('#btnInk');
     if (btn) {
       btn.classList.toggle('on', ink.active);
-      btn.innerHTML = ink.active ? INK_SVG.next + '下一题' : INK_SVG.pen + '手写';
-      btn.setAttribute('aria-label', ink.active ? '下一题' : '进入全屏手写演算');
+      let label = '手写';
+      let aria = '进入全屏手写演算';
+      if (ink.active) {
+        const set = session.activeSet;
+        if (set && !set.submitted) {
+          const isLastSub = set.subPos >= set.ids.length - 1;
+          label = isLastSub ? '交卷' : '下一题';
+          aria = isLastSub ? '整篇交卷' : '下一小题';
+        } else {
+          const isLastItem = session.pos + 1 >= session.items.length;
+          label = isLastItem ? '完成本轮' : '下一题';
+          aria = label;
+        }
+      }
+      btn.innerHTML = ink.active ? INK_SVG.next + label : INK_SVG.pen + '手写';
+      btn.setAttribute('aria-label', aria);
     }
     const hasSel = !!(ink.sel && ink.sel.size);
     const selBar = $('#inkSelBar'), hint = $('#inkHint');
@@ -1728,7 +2312,16 @@
     if (!ink.bound) bindInkDock();
     const btn = $('#btnInk');
     if (btn) btn.addEventListener('click', () => {
-      if (ink.active) { nextQuestion(); return; }
+      if (ink.active) {
+        const set = session.activeSet;
+        if (set && !set.submitted) {
+          if (set.subPos < set.ids.length - 1) switchSetSub(set.subPos + 1);
+          else submitSetReview();
+          return;
+        }
+        nextQuestion();
+        return;
+      }
       setInkActive(true);
     });
     const exitBtn = $('#btnInkExit');
@@ -1760,7 +2353,8 @@
 
   async function pickAnswer(k) {
     if (session.answered) return;
-    const q = findQ(session.queue[session.pos]);
+    const item = session.items[session.pos];
+    const q = item && item.type === 'single' ? findQ(item.id) : null;
     if (!q) return;
     session.answered = true;
     const elapsedSec = reviewTimerStop();
@@ -1779,7 +2373,8 @@
 
   function showAnswerFallback() {
     reviewTimerStop();
-    const q = findQ(session.queue[session.pos]);
+    const item = session.items[session.pos];
+    const q = item && item.type === 'single' ? findQ(item.id) : null;
     if (!q) return;
     $('#fb').innerHTML = `<div class="card tight"><div class="ans-line"><span class="chip">正确答案 ${esc(q.correct_answer)}</span><span class="chip gray">我原先 ${esc(q.user_answer || '未作答')}</span></div></div>
       <div class="btn-row"><button class="btn green" data-self="correct">答对了</button><button class="btn danger" data-self="incorrect">答错了</button></div>`;
@@ -1788,7 +2383,8 @@
   }
 
   async function settle(result, picked, elapsedSec) {
-    const q = findQ(session.queue[session.pos]);
+    const item = session.items[session.pos];
+    const q = item && item.type === 'single' ? findQ(item.id) : null;
     if (!q) return;
     const sec = Number.isFinite(elapsedSec) && elapsedSec > 0 ? Math.round(elapsedSec) : reviewTimerStop();
     const target = reviewTimeTargetOf(q);
@@ -1805,7 +2401,7 @@
     renderNav();
     if (state.tab === 'today') renderToday();
     const right = result === 'correct';
-    const last = session.pos + 1 >= session.queue.length;
+    const last = session.pos + 1 >= session.items.length;
     const tip = $('#reviewTip'); if (tip) tip.remove();
     let fsrsBar = '';
     if (useFsrs && right) {
@@ -1836,8 +2432,9 @@
   }
 
   function nextQuestion() {
+    session.activeSet = null;
     session.pos += 1;
-    if (session.pos >= session.queue.length) finishSession();
+    if (session.pos >= session.items.length) finishSession();
     else renderReview();
   }
 
@@ -1848,16 +2445,23 @@
 
   function finishSession() {
     inReviewSession = false;
+    session.activeSet = null;
     session._finished = true;
     const total = session.ok + session.bad;
     const acc = total ? Math.round((session.ok / total) * 100) : 0;
     const wrong = session.wrongIds.map((id) => findQ(id)).filter(Boolean);
     const timings = Array.isArray(session.timings) ? session.timings : [];
-    const ansTotalSec = timings.length
-      ? timings.reduce((a, x) => a + x.sec, 0)
-      : Math.max(1, Math.round((Date.now() - session.startAt) / 1000));
+    const sets = Array.isArray(session.setSummaries) ? session.setSummaries : [];
+    const singleTimings = timings.filter((x) => !x.setKey);
+    const ansTotalSec = (singleTimings.reduce((a, x) => a + x.sec, 0) + sets.reduce((a, s) => a + s.totalSec, 0))
+      || Math.max(1, Math.round((Date.now() - session.startAt) / 1000));
     const avgSec = total ? Math.round(ansTotalSec / total) : 0;
-    const overCount = timings.filter((x) => x.sec > x.target).length;
+    const overSingle = singleTimings.filter((x) => x.sec > x.target).length;
+    const overSets = sets.filter((s) => s.totalSec > s.targetSec).length;
+    const overParts = [];
+    if (overSets) overParts.push(`${overSets} 篇套题超时`);
+    if (overSingle) overParts.push(`${overSingle} 道单题超时`);
+    const paceLabel = overParts.length ? overParts.join('、') : '全部在参考时间内';
     const slowest = timings.length >= 2
       ? timings.slice().sort((a, b) => b.sec - a.sec).slice(0, 3)
       : [];
@@ -1873,9 +2477,19 @@
           <div class="k">正确率</div><div>${acc}%</div>
           <div class="k">答题总用时</div><div>${fmtSec(ansTotalSec)}</div>
           <div class="k">平均每题</div><div>${total ? fmtSec(avgSec) : '—'}</div>
-          <div class="k">耗时达标</div><div>${overCount ? `${overCount} 题超参考时间` : '全部在参考时间内'}</div>
+          <div class="k">耗时达标</div><div>${paceLabel}</div>
         </div>
       </div>
+      ${sets.length
+        ? `<div class="h2"><span>资料分析套题用时</span></div>` + sets.map((s) => {
+          const chipCls = s.totalSec >= Math.round(s.targetSec * 1.25) ? 'red' : (s.totalSec > s.targetSec ? 'amber' : 'green');
+          return `
+          <button class="item" data-detail="${esc(s.firstId)}">
+            <div class="l1"><span class="mod">${esc(s.module)} · ${esc(s.title)}（${s.count} 题）</span><span class="chip ${chipCls}">${esc(fmtSec(s.totalSec))}</span></div>
+            <div class="meta"><span>答对 ${s.ok}/${s.graded}</span><span>参考 ${esc(fmtSec(s.targetSec))}</span><span>平均 ${esc(fmtSec(Math.round(s.totalSec / s.count)))}/题</span></div>
+          </button>`;
+        }).join('')
+        : ''}
       ${slowest.length
         ? `<div class="h2"><span>耗时最慢</span></div>` + slowest.map((t) => {
           const chipCls = t.sec >= Math.round(t.target * 1.5) ? 'red' : (t.sec > t.target ? 'amber' : 'gray');
@@ -5256,8 +5870,44 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       const edit = e.target.closest('[data-edit]');
       if (edit) { startEdit(edit.dataset.edit); return; }
 
+      const revSet = e.target.closest('[data-review-set]');
+      if (revSet) { startReviewSet(revSet.dataset.reviewSet); return; }
+
+      const revSingle = e.target.closest('[data-review-single]');
+      if (revSingle) { startReviewSingle(revSingle.dataset.reviewSingle); return; }
+
       const rev = e.target.closest('[data-review]');
       if (rev) { startReview(rev.dataset.review); return; }
+
+      const setSub = e.target.closest('[data-set-sub]');
+      if (setSub) {
+        if (ink.active && ink.tool !== 'hand') return;
+        switchSetSub(Number(setSub.dataset.setSub));
+        return;
+      }
+
+      if (e.target.id === 'btnSetPrev') {
+        if (ink.active && ink.tool !== 'hand') return;
+        if (session.activeSet) switchSetSub(session.activeSet.subPos - 1);
+        return;
+      }
+      if (e.target.id === 'btnSetNext') {
+        if (ink.active && ink.tool !== 'hand') return;
+        if (session.activeSet) switchSetSub(session.activeSet.subPos + 1);
+        return;
+      }
+      if (e.target.id === 'btnSubmitSet') {
+        if (ink.active && ink.tool !== 'hand') return;
+        submitSetReview();
+        return;
+      }
+
+      const setSelf = e.target.closest('[data-set-self]');
+      if (setSelf) {
+        if (ink.active && ink.tool !== 'hand') return;
+        settleSetSelf(setSelf.dataset.qid, setSelf.dataset.setSelf);
+        return;
+      }
 
       const det = e.target.closest('[data-detail]');
       if (det) { openDetail(det.dataset.detail); return; }
@@ -5268,7 +5918,9 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       const opt = e.target.closest('.exam-opt');
       if (opt) {
         if (ink.active && ink.tool !== 'hand') return;
-        pickAnswer(opt.dataset.pick); return;
+        if (session.activeSet && !session.activeSet.submitted) pickSetAnswer(opt.dataset.pick);
+        else pickAnswer(opt.dataset.pick);
+        return;
       }
 
       const self = e.target.closest('[data-self]');
@@ -5297,11 +5949,20 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       }
 
       const fsrsBtn = e.target.closest('[data-fsrs-rate]');
-      if (fsrsBtn && session._lastFsrsSnap) {
+      if (fsrsBtn) {
         const rating = Number(fsrsBtn.dataset.fsrsRate);
-        const q = findQ(session.queue[session.pos]);
-        if (q && window.CuotiFSRS) {
-          const snap = session._lastFsrsSnap;
+        const fqid = fsrsBtn.dataset.fsrsQid;
+        let q = null;
+        let snap = null;
+        if (fqid && session.activeSet) {
+          q = findQ(fqid);
+          snap = session.activeSet.fsrsSnaps[fqid];
+        } else {
+          const item = session.items[session.pos];
+          q = item && item.type === 'single' ? findQ(item.id) : null;
+          snap = session._lastFsrsSnap;
+        }
+        if (q && snap && window.CuotiFSRS) {
           q.fsrs = snap.fsrs ? Object.assign({}, snap.fsrs) : undefined;
           q.consecutive_correct = snap.consecutive_correct;
           q.interval_index = snap.interval_index;
@@ -5312,6 +5973,11 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
           const nr = window.CuotiFSRS.apply(q, rating, state.today, snap.elapsed_sec);
           if (Number.isInteger(snap.timingIdx) && session.timings[snap.timingIdx]) {
             session.timings[snap.timingIdx].right = (rating !== 1);
+          }
+          if (fqid && session.activeSet && session.activeSet.results[fqid]) {
+            session.activeSet.results[fqid].nextReview = nr.next_review;
+            session.activeSet.results[fqid].intervalDays = nr.interval_days;
+            session.activeSet.results[fqid].status = q.status;
           }
           persist();
           renderNav();
@@ -5342,9 +6008,9 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
 
       if (e.target.closest('[data-close]')) {
         const isScrim = e.target.classList.contains('scrim');
-        if (inReviewSession && session.pos < session.queue.length && !session._finished) {
+        const left = sessionRemainingQuestions();
+        if (left > 0) {
           if (isScrim) return;
-          const left = session.queue.length - session.pos;
           if (!window.confirm(`本轮还剩 ${left} 题未完成，确定退出二刷？`)) return;
         }
         closeSheet();
@@ -5420,7 +6086,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         if (cw && cw.classList.contains('on')) { cw.classList.remove('on'); return; }
         const sw = $('#sheetWrap');
         if (sw && sw.classList.contains('on')) {
-          if (inReviewSession && session.pos < session.queue.length) {
+          if (sessionRemainingQuestions() > 0) {
             if (!window.confirm('本轮二刷未完成，确定退出？')) return;
           }
           closeSheet();

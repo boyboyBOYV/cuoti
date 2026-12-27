@@ -155,6 +155,7 @@ a { color: var(--blue); text-decoration: none; }
 .set-block + .set-block, .set-block + .item, .item + .set-block { border-top: .5px solid var(--line); }
 .set-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 3px; }
 .set-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; color: var(--text); }
+.set-review-btn { min-height: 30px; height: 30px; padding: 0 10px; font-size: 12.5px; flex: 0 0 auto; border-radius: 999px; }
 .set-sub { padding: 0 16px 9px; font-size: 12px; color: var(--muted); }
 .set-material {
   margin: 0 16px 10px; padding: 10px 12px;
@@ -326,6 +327,8 @@ a { color: var(--blue); text-decoration: none; }
 }
 .exam-opt .txt { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; }
 .exam-opt:active { opacity: .85; }
+.exam-opt.picked { border-color: var(--blue); background: var(--blue-weak); }
+.exam-opt.picked .letter { background: var(--blue); color: #fff; }
 .exam-opt.ok { border-color: var(--green); background: var(--green-weak); }
 .exam-opt.ok .letter { background: var(--green); color: #fff; }
 .exam-opt.bad { border-color: var(--red); background: var(--red-weak); }
@@ -333,6 +336,30 @@ a { color: var(--blue); text-decoration: none; }
 .exam-opt.dim { opacity: .45; }
 .exam-opt:disabled { cursor: default; }
 .exam-opt + .exam-opt { margin-top: 0; }
+
+/* 资料分析套题连做导航与操作条 */
+.set-nav-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+.set-nav-btn {
+  min-width: 36px; height: 34px; padding: 0 10px; border-radius: 999px;
+  border: .5px solid var(--line); background: var(--card); color: var(--sub);
+  font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  white-space: nowrap; transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.set-nav-btn.picked { background: var(--blue-weak); border-color: rgba(0, 122, 255, .32); color: var(--blue); }
+.set-nav-btn.ok { background: var(--green-weak); border-color: rgba(52, 199, 89, .35); color: var(--green); }
+.set-nav-btn.bad { background: var(--red-weak); border-color: rgba(255, 59, 48, .35); color: var(--red); }
+.set-nav-btn.on { box-shadow: 0 0 0 2px var(--blue); background: var(--blue); border-color: var(--blue); color: #fff; }
+.set-nav-btn.ok.on { background: var(--green); border-color: var(--green); color: #fff; box-shadow: 0 0 0 2px rgba(52, 199, 89, .35); }
+.set-nav-btn.bad.on { background: var(--red); border-color: var(--red); color: #fff; box-shadow: 0 0 0 2px rgba(255, 59, 48, .35); }
+.set-actions { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; margin-top: 10px; align-items: stretch; }
+.set-actions .btn { min-height: 44px; padding: 0 14px; font-size: 14px; white-space: nowrap; }
+@media (prefers-color-scheme: dark) {
+  .set-nav-btn.ok { background: rgba(48, 209, 88, .2); border-color: rgba(48, 209, 88, .4); color: #5EE07A; }
+  .set-nav-btn.bad { background: rgba(255, 69, 58, .18); border-color: rgba(255, 69, 58, .4); color: #FF746C; }
+  .set-nav-btn.ok.on { background: var(--green); color: #fff; }
+  .set-nav-btn.bad.on { background: var(--red); color: #fff; }
+}
 
 /* iOS 二刷手写层（仅在 iOS/iPadOS 的答题弹层里启用） */
 .sheet-wrap.ink-light {
@@ -432,6 +459,9 @@ a { color: var(--blue); text-decoration: none; }
 }
 @keyframes inkMenuDownIn { from { opacity: 0; transform: translate(-50%, -6px) scale(.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
 .sheet-wrap.ink-full #sheetBody .card,
+.sheet-wrap.ink-full #setNavBar,
+.sheet-wrap.ink-full #setSummarySlot,
+.sheet-wrap.ink-full #setQSlot,
 .sheet-wrap.ink-full #fb {
   max-width: var(--ink-col-w, 728px); margin-left: auto; margin-right: auto;
 }
@@ -586,9 +616,15 @@ body.ink-full-on .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
 .fb { border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
 .fb.ok { background: var(--green-weak); }
 .fb.bad { background: var(--red-weak); }
+.fb.mixed { background: var(--amber-weak); }
 .fb-t { font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
 .fb.ok .fb-t { color: var(--green); }
 .fb.bad .fb-t { color: var(--red); }
+.fb.mixed .fb-t { color: var(--amber); }
+@media (prefers-color-scheme: dark) {
+  .fb.mixed { background: rgba(255, 159, 10, .2); }
+  .fb.mixed .fb-t { color: #FFB84D; }
+}
 .fb-s { margin-top: 3px; font-size: 14px; color: var(--text); }
 .fb-n { margin-top: 4px; font-size: 12px; color: var(--muted); }
 .progress { font-size: 12px; color: var(--muted); background: var(--fill); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
