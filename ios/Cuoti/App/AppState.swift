@@ -75,42 +75,59 @@ final class AppState {
     var showCaptureSheet: Bool = false
     var showNewQuestionSheet: Bool = false
 
+    private static let spaceKeychainAccount = "supabase_space_code"
+
     // Preferences
     var reviewEngine: ReviewEngineMode = .fsrs {
-        didSet { UserDefaults.standard.set(reviewEngine.rawValue, forKey: "cuoti.engine") }
+        didSet { if !isLoadingPrefs { UserDefaults.standard.set(reviewEngine.rawValue, forKey: "cuoti.engine") } }
     }
     var paperTheme: PaperTheme = .white {
-        didSet { UserDefaults.standard.set(paperTheme.rawValue, forKey: "cuoti.paper") }
+        didSet { if !isLoadingPrefs { UserDefaults.standard.set(paperTheme.rawValue, forKey: "cuoti.paper") } }
     }
     var spaceCode: String = "" {
-        didSet { UserDefaults.standard.set(spaceCode, forKey: "cuoti.space") }
+        didSet {
+            guard !isLoadingPrefs else { return }
+            let trimmed = spaceCode.trimmingCharacters(in: .whitespacesAndNewlines)
+            KeychainHelper.save(trimmed, account: Self.spaceKeychainAccount)
+            UserDefaults.standard.removeObject(forKey: "cuoti.space")
+            if trimmed != oldValue.trimmingCharacters(in: .whitespacesAndNewlines) {
+                lastPullTs = 0
+                UserDefaults.standard.set(Int64(0), forKey: "cuoti.cloud.lastPullTs")
+            }
+        }
+    }
+    var cloudEnabled: Bool = true {
+        didSet { if !isLoadingPrefs { UserDefaults.standard.set(cloudEnabled, forKey: "cuoti.cloud.enabled") } }
     }
     var autoSync: Bool = true {
-        didSet { UserDefaults.standard.set(autoSync, forKey: "cuoti.autosync") }
+        didSet { if !isLoadingPrefs { UserDefaults.standard.set(autoSync, forKey: "cuoti.autosync") } }
     }
     var apiBaseURL: String = CuotiConstants.defaultAPIBase {
-        didSet { UserDefaults.standard.set(apiBaseURL, forKey: "cuoti.api.base") }
+        didSet { if !isLoadingPrefs { UserDefaults.standard.set(apiBaseURL, forKey: "cuoti.api.base") } }
     }
     var apiModel: String = CuotiConstants.defaultAPIModel {
-        didSet { UserDefaults.standard.set(apiModel, forKey: "cuoti.api.model") }
+        didSet { if !isLoadingPrefs { UserDefaults.standard.set(apiModel, forKey: "cuoti.api.model") } }
     }
     var apiKey: String = "" {
-        didSet { KeychainHelper.save(apiKey) }
+        didSet { if !isLoadingPrefs { KeychainHelper.save(apiKey) } }
     }
     var reminderEnabled: Bool = false {
         didSet {
+            guard !isLoadingPrefs else { return }
             UserDefaults.standard.set(reminderEnabled, forKey: "cuoti.reminder.enabled")
             updateReminderSchedule()
         }
     }
     var reminderHour: Int = 20 {
         didSet {
+            guard !isLoadingPrefs else { return }
             UserDefaults.standard.set(reminderHour, forKey: "cuoti.reminder.hour")
             updateReminderSchedule()
         }
     }
     var reminderMinute: Int = 0 {
         didSet {
+            guard !isLoadingPrefs else { return }
             UserDefaults.standard.set(reminderMinute, forKey: "cuoti.reminder.minute")
             updateReminderSchedule()
         }
@@ -125,9 +142,13 @@ final class AppState {
     // Toast feedback
     var toastMessage: String?
     var toastIsError: Bool = false
+    private var isLoadingPrefs: Bool = false
     private var toastTask: Task<Void, Never>?
     private var pushTask: Task<Void, Never>?
+    private var pullDebounceTask: Task<Void, Never>?
+    private var lastPullTs: Int64 = 0
     private var syncedSignatures: [String: Data] = [:]
+    private var pendingTombstones: [String: Int64] = [:]
 
     let store = LocalStore.shared
     let supabase = SupabaseService.shared
@@ -139,14 +160,17 @@ final class AppState {
     init() {
         loadPreferences()
         loadFromDisk()
+        pendingTombstones = store.loadTombstones()
         snapshotSignatures()
         store.updateWidgetSnapshot(questions: questions, today: today)
-        if !spaceCode.isEmpty {
-            Task { await connectAndSync() }
+        if !spaceCode.isEmpty && cloudEnabled {
+            Task { await connectAndSync(manual: false) }
         }
     }
 
     private func loadPreferences() {
+        isLoadingPrefs = true
+        defer { isLoadingPrefs = false }
         let ud = UserDefaults.standard
         if let rawEngine = ud.string(forKey: "cuoti.engine"), let e = ReviewEngineMode(rawValue: rawEngine) {
             reviewEngine = e
@@ -154,7 +178,19 @@ final class AppState {
         if let rawPaper = ud.string(forKey: "cuoti.paper"), let p = PaperTheme(rawValue: rawPaper) {
             paperTheme = p
         }
-        spaceCode = ud.string(forKey: "cuoti.space") ?? ""
+        var savedSpace = KeychainHelper.load(account: Self.spaceKeychainAccount).trimmingCharacters(in: .whitespacesAndNewlines)
+        if savedSpace.isEmpty, let legacy = ud.string(forKey: "cuoti.space")?.trimmingCharacters(in: .whitespacesAndNewlines), !legacy.isEmpty {
+            savedSpace = legacy
+            KeychainHelper.save(legacy, account: Self.spaceKeychainAccount)
+            ud.removeObject(forKey: "cuoti.space")
+        }
+        spaceCode = savedSpace
+        if ud.object(forKey: "cuoti.cloud.enabled") != nil {
+            cloudEnabled = ud.bool(forKey: "cuoti.cloud.enabled")
+        }
+        if ud.object(forKey: "cuoti.cloud.lastPullTs") != nil {
+            lastPullTs = Int64(ud.integer(forKey: "cuoti.cloud.lastPullTs"))
+        }
         if ud.object(forKey: "cuoti.autosync") != nil {
             autoSync = ud.bool(forKey: "cuoti.autosync")
         }
@@ -256,6 +292,9 @@ final class AppState {
             store.saveImageData(data, forKey: key)
         }
 
+        if pendingTombstones.removeValue(forKey: q.id) != nil {
+            store.saveTombstones(pendingTombstones)
+        }
         questions.append(q)
         persist()
         scheduleAutoSync()
@@ -283,28 +322,29 @@ final class AppState {
             .flatMap { ($0.imgs ?? [:]).values }
             .filter { !activePaths.contains($0) }
 
-        if !spaceCode.isEmpty {
-            let space = spaceCode
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        for id in ids {
+            syncedSignatures.removeValue(forKey: id)
+            pendingTombstones[id] = nowMs
+        }
+        store.saveTombstones(pendingTombstones)
+
+        let space = spaceCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !space.isEmpty && cloudEnabled {
             Task {
-                for id in ids {
-                    try? await supabase.deleteQuestion(id: id, space: space)
-                }
-                if !orphanRemotePaths.isEmpty {
-                    await supabase.deleteRemoteImages(paths: orphanRemotePaths)
-                }
+                await self.flushTombstones(space: space, orphanRemotePaths: orphanRemotePaths)
             }
         }
-        for id in ids { syncedSignatures.removeValue(forKey: id) }
         showToast(gcCount > 0 ? "已删除 \(removed.count) 题并清理 \(gcCount) 张缓存图" : "已删除 \(removed.count) 题")
     }
 
-    func applyReviewResult(questionID: String, fsrsRating: FSRSRating? = nil, classicCorrect: Bool? = nil) {
+    func applyReviewResult(questionID: String, fsrsRating: FSRSRating? = nil, classicCorrect: Bool? = nil, elapsedSec: Int? = nil) {
         guard let idx = questions.firstIndex(where: { $0.id == questionID }) else { return }
         var q = questions[idx]
         if let rating = fsrsRating {
-            FSRSEngine.applyFSRS(to: &q, rating: rating, today: today)
+            FSRSEngine.applyFSRS(to: &q, rating: rating, today: today, elapsedSec: elapsedSec)
         } else if let correct = classicCorrect {
-            FSRSEngine.applyClassic(to: &q, correct: correct, today: today)
+            FSRSEngine.applyClassic(to: &q, correct: correct, today: today, elapsedSec: elapsedSec)
         }
         questions[idx] = q
         persist()
@@ -337,9 +377,13 @@ final class AppState {
     }
 
     func clearLocalOnly() {
+        disconnectCloud()
         questions.removeAll()
         lastSeq = 0
+        lastPullTs = 0
+        UserDefaults.standard.set(Int64(0), forKey: "cuoti.cloud.lastPullTs")
         syncedSignatures.removeAll()
+        pendingTombstones.removeAll()
         store.clearAllLocalData()
         store.updateWidgetSnapshot(questions: [], today: today)
         showToast("已清空本机错题（云端数据未受影响）")
@@ -416,7 +460,7 @@ final class AppState {
     }
 
     func scheduleAutoSync() {
-        guard !spaceCode.isEmpty, autoSync else { return }
+        guard !spaceCode.isEmpty, cloudEnabled, autoSync else { return }
         pushTask?.cancel()
         pushTask = Task {
             try? await Task.sleep(nanoseconds: 900_000_000)
@@ -425,12 +469,18 @@ final class AppState {
         }
     }
 
-    func connectAndSync() async {
+    func connectAndSync(manual: Bool = true) async {
         let trimmed = spaceCode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            supabase.stopRealtime()
+            disconnectCloud()
+            return
+        }
+        if !manual && !cloudEnabled {
             syncStatus = .off
             return
+        }
+        if manual && !cloudEnabled {
+            cloudEnabled = true
         }
         guard !isSyncing else { return }
         isSyncing = true
@@ -439,13 +489,20 @@ final class AppState {
         defer { isSyncing = false }
 
         do {
-            try await pullFromCloud(space: trimmed)
+            await flushTombstones(space: trimmed)
+            try await pullFromCloud(space: trimmed, full: manual)
             await pushLocalChanges(space: trimmed)
             syncStatus = .live
             lastSyncAt = Date()
             supabase.startRealtime(space: trimmed) { [weak self] in
                 Task { @MainActor in
-                    try? await self?.pullFromCloud(space: trimmed)
+                    guard let self = self, self.cloudEnabled else { return }
+                    self.pullDebounceTask?.cancel()
+                    self.pullDebounceTask = Task {
+                        try? await Task.sleep(nanoseconds: 300_000_000)
+                        guard !Task.isCancelled, self.cloudEnabled else { return }
+                        try? await self.pullFromCloud(space: trimmed, full: false)
+                    }
                 }
             }
         } catch {
@@ -455,25 +512,69 @@ final class AppState {
     }
 
     func disconnectCloud() {
+        pushTask?.cancel()
+        pushTask = nil
+        pullDebounceTask?.cancel()
+        pullDebounceTask = nil
         supabase.stopRealtime()
+        cloudEnabled = false
         syncStatus = .off
         lastSyncError = ""
     }
 
-    private func pullFromCloud(space: String) async throws {
-        let rows = try await supabase.pullAll(space: space)
+    private func flushTombstones(space: String, orphanRemotePaths: [String] = []) async {
+        guard !space.isEmpty else { return }
+        let ids = Array(pendingTombstones.keys)
+        var flushed = 0
+        var dirty = false
+        for id in ids {
+            do {
+                try await supabase.deleteQuestion(id: id, space: space)
+                pendingTombstones.removeValue(forKey: id)
+                dirty = true
+                flushed += 1
+            } catch {
+                lastSyncError = error.localizedDescription
+            }
+        }
+        if dirty {
+            store.saveTombstones(pendingTombstones)
+        }
+        if !orphanRemotePaths.isEmpty {
+            await supabase.deleteRemoteImages(paths: orphanRemotePaths)
+        }
+        if flushed > 0 {
+            supabase.sendSyncSignal()
+        }
+    }
+
+    private func pullFromCloud(space: String, full: Bool = false) async throws {
+        let useFull = full || lastPullTs <= 0 || questions.isEmpty
+        let sinceTs: Int64 = useFull ? 0 : lastPullTs
+        let rows = try await supabase.pullAll(space: space, since: sinceTs)
+        var maxTs = sinceTs
         var byId = Dictionary(uniqueKeysWithValues: questions.map { ($0.id, $0) })
         var changed = false
+        var tombDirty = false
 
         for row in rows {
             let remote = row.payload
             let qid = remote.id.isEmpty ? row.qid : remote.id
             guard !qid.isEmpty else { continue }
             let ru = max(row.updated_at, remote.u ?? 0)
+            if ru > maxTs { maxTs = ru }
+
+            if let tombTs = pendingTombstones[qid], ru <= tombTs {
+                continue
+            }
 
             if remote.deleted == true {
+                if pendingTombstones.removeValue(forKey: qid) != nil {
+                    tombDirty = true
+                }
                 if byId.removeValue(forKey: qid) != nil {
                     questions.removeAll { $0.id == qid }
+                    syncedSignatures.removeValue(forKey: qid)
                     changed = true
                 }
                 continue
@@ -488,7 +589,7 @@ final class AppState {
                     if let idx = questions.firstIndex(where: { $0.id == qid }) {
                         questions[idx] = merged
                         byId[qid] = merged
-                        await supabase.downloadMissingImages(for: merged, store: store)
+                        await supabase.downloadMissingImages(for: merged, space: space, store: store)
                         changed = true
                     }
                 }
@@ -498,11 +599,18 @@ final class AppState {
                 added.u = ru
                 questions.append(added)
                 byId[qid] = added
-                await supabase.downloadMissingImages(for: added, store: store)
+                await supabase.downloadMissingImages(for: added, space: space, store: store)
                 changed = true
             }
         }
 
+        if tombDirty {
+            store.saveTombstones(pendingTombstones)
+        }
+        if maxTs > lastPullTs {
+            lastPullTs = maxTs
+            UserDefaults.standard.set(Int(min(maxTs, Int64(Int.max))), forKey: "cuoti.cloud.lastPullTs")
+        }
         if changed {
             lastSeq = max(lastSeq, questions.maxSeq)
             store.gcOrphanImages(validQuestions: questions)
@@ -513,28 +621,46 @@ final class AppState {
 
     private func pushLocalChanges(space overrideSpace: String? = nil) async {
         let space = (overrideSpace ?? spaceCode).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !space.isEmpty else { return }
+        guard !space.isEmpty, cloudEnabled else { return }
+
+        await flushTombstones(space: space)
 
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]
-        var changedIndices: [Int] = []
-        for i in questions.indices {
-            let q = questions[i]
+        var changedSnapshots: [Question] = []
+        for q in questions {
             let data = try? enc.encode(q)
             if syncedSignatures[q.id] != data {
-                changedIndices.append(i)
+                changedSnapshots.append(q)
             }
         }
-        guard !changedIndices.isEmpty else { return }
+        guard !changedSnapshots.isEmpty else { return }
 
         var anySaved = false
-        for i in changedIndices {
-            guard i < questions.count else { continue }
-            var copy = questions[i]
+        for snapshot in changedSnapshots {
+            guard cloudEnabled else { break }
+            var copy = snapshot
             do {
                 try await supabase.upsertQuestion(&copy, space: space, store: store)
-                questions[i] = copy
-                if let d = try? enc.encode(copy) { syncedSignatures[copy.id] = d }
+                if let targetIdx = questions.firstIndex(where: { $0.id == copy.id }) {
+                    var target = questions[targetIdx]
+                    if let imgs = copy.imgs, !imgs.isEmpty {
+                        target.imgs = imgs
+                    }
+                    if (target.u ?? 0) < (copy.u ?? 0) {
+                        target.u = copy.u
+                    }
+                    questions[targetIdx] = target
+
+                    // Only advance synced signature if local content wasn't edited mid-flight
+                    var normalizedTarget = target
+                    normalizedTarget.u = copy.u
+                    normalizedTarget.imgs = copy.imgs
+                    if (try? enc.encode(normalizedTarget)) == (try? enc.encode(copy)),
+                       let finalSig = try? enc.encode(target) {
+                        syncedSignatures[copy.id] = finalSig
+                    }
+                }
                 anySaved = true
             } catch {
                 lastSyncError = error.localizedDescription
@@ -543,6 +669,7 @@ final class AppState {
         }
         if anySaved {
             persist()
+            supabase.sendSyncSignal()
             lastSyncAt = Date()
             if case .error = syncStatus { } else { syncStatus = .live }
         }

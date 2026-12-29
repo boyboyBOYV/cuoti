@@ -109,7 +109,7 @@ enum FSRSEngine {
     }
 
     @discardableResult
-    static func applyFSRS(to q: inout Question, rating: FSRSRating, today: String) -> FSRSPreview {
+    static func applyFSRS(to q: inout Question, rating: FSRSRating, today: String, elapsedSec: Int? = nil) -> FSRSPreview {
         let res = compute(question: q, rating: rating, today: today)
         q.fsrs = FSRSState(s: res.s, d: res.d, last: res.last)
 
@@ -127,19 +127,21 @@ enum FSRSEngine {
 
         q.review_count += 1
         q.next_review = res.nextReview
+        let sec = elapsedSec.flatMap { $0 > 0 ? $0 : nil }
         q.review_history.append(ReviewHistoryEntry(
             date: today,
             result: rating == .again ? "incorrect" : "correct",
             rating: rating.rawValue,
             next_review: res.nextReview,
-            engine: "fsrs"
+            engine: "fsrs",
+            elapsed_sec: sec
         ))
         q.u = Int64(Date().timeIntervalSince1970 * 1000)
         return res
     }
 
     @discardableResult
-    static func applyClassic(to q: inout Question, correct: Bool, today: String) -> Int {
+    static func applyClassic(to q: inout Question, correct: Bool, today: String, elapsedSec: Int? = nil) -> Int {
         let intervals = CuotiConstants.classicIntervals
         let days: Int
         if correct {
@@ -147,7 +149,7 @@ enum FSRSEngine {
             days = intervals[nextIdx]
             q.interval_index = nextIdx
             q.consecutive_correct += 1
-            if q.consecutive_correct >= 3 || (nextIdx == intervals.count - 1 && q.review_count >= 4) {
+            if q.consecutive_correct >= 2 {
                 q.status = "已掌握"
             }
         } else {
@@ -159,12 +161,14 @@ enum FSRSEngine {
 
         q.review_count += 1
         q.next_review = DateHelper.addDays(today, by: days)
+        let sec = elapsedSec.flatMap { $0 > 0 ? $0 : nil }
         q.review_history.append(ReviewHistoryEntry(
             date: today,
             result: correct ? "correct" : "incorrect",
             rating: correct ? 3 : 1,
             next_review: q.next_review,
-            engine: "classic"
+            engine: "classic",
+            elapsed_sec: sec
         ))
         q.u = Int64(Date().timeIntervalSince1970 * 1000)
         return days

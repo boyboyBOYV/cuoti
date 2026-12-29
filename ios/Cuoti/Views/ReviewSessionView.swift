@@ -17,6 +17,8 @@ struct ReviewSessionView: View {
     @State private var completedCount = 0
     @State private var correctCount = 0
     @State private var finished = false
+    @State private var questionStartedAt: Date = Date()
+    @State private var elapsedSeconds: Int = 0
 
     private var currentQuestion: Question? {
         guard index >= 0, index < session.queue.count else { return nil }
@@ -106,6 +108,8 @@ struct ReviewSessionView: View {
             }
             .onAppear {
                 if isPadWide { showScratchpad = true }
+                questionStartedAt = Date()
+                elapsedSeconds = 0
             }
             .onDisappear {
                 clearEphemeralCanvas()
@@ -129,6 +133,20 @@ struct ReviewSessionView: View {
                         Text(q.question_type).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if revealed {
+                        if elapsedSeconds > 0 {
+                            Label(Self.formatElapsed(elapsedSeconds), systemImage: "timer")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        TimelineView(.periodic(from: questionStartedAt, by: 1.0)) { ctx in
+                            let secs = max(0, Int(ctx.date.timeIntervalSince(questionStartedAt)))
+                            Label(Self.formatElapsed(secs), systemImage: "timer")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     if q.review_count > 0 {
                         Text("历史已刷 \(q.review_count) 次").font(.caption2).foregroundStyle(.secondary)
                     }
@@ -266,12 +284,9 @@ struct ReviewSessionView: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.accentColor)
             }
-            if !q.explanation.isEmpty {
+            if !q.explanation.isEmpty || q.isTuTui {
                 Divider()
-                Text(q.explanation)
-                    .font(.subheadline)
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
+                StructuredExplanationView(text: q.explanation, isTuTui: q.isTuTui)
             }
         }
         .padding(16)
@@ -283,6 +298,9 @@ struct ReviewSessionView: View {
             Divider()
             if !revealed {
                 Button {
+                    if !revealed {
+                        elapsedSeconds = max(1, Int(Date().timeIntervalSince(questionStartedAt).rounded()))
+                    }
                     withAnimation(.spring(response: 0.28)) {
                         revealed = true
                         if showScratchpad && !isPadWide { showScratchpad = false }
@@ -363,7 +381,8 @@ struct ReviewSessionView: View {
     }
 
     private func recordFSRS(q: Question, rating: FSRSRating) {
-        state.applyReviewResult(questionID: q.id, fsrsRating: rating)
+        let sec = elapsedSeconds > 0 ? elapsedSeconds : max(1, Int(Date().timeIntervalSince(questionStartedAt).rounded()))
+        state.applyReviewResult(questionID: q.id, fsrsRating: rating, elapsedSec: sec)
         completedCount += 1
         if rating != .again { correctCount += 1 }
         if rating == .again { Haptics.warning() } else { Haptics.success() }
@@ -371,7 +390,8 @@ struct ReviewSessionView: View {
     }
 
     private func recordClassic(q: Question, correct: Bool) {
-        state.applyReviewResult(questionID: q.id, classicCorrect: correct)
+        let sec = elapsedSeconds > 0 ? elapsedSeconds : max(1, Int(Date().timeIntervalSince(questionStartedAt).rounded()))
+        state.applyReviewResult(questionID: q.id, classicCorrect: correct, elapsedSec: sec)
         completedCount += 1
         if correct { correctCount += 1; Haptics.success() } else { Haptics.warning() }
         advance()
@@ -383,6 +403,8 @@ struct ReviewSessionView: View {
         selectedOption = nil
         eliminatedOptions.removeAll()
         revealed = false
+        questionStartedAt = Date()
+        elapsedSeconds = 0
         if index + 1 < session.queue.count {
             withAnimation(.easeInOut(duration: 0.2)) {
                 index += 1
@@ -392,6 +414,15 @@ struct ReviewSessionView: View {
                 finished = true
             }
         }
+    }
+
+    private static func formatElapsed(_ sec: Int) -> String {
+        if sec >= 60 {
+            let m = sec / 60
+            let s = sec % 60
+            return String(format: "%d:%02d", m, s)
+        }
+        return "\(sec)s"
     }
 
     private func clearEphemeralCanvas() {

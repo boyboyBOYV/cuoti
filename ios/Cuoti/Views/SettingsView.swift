@@ -238,7 +238,9 @@ struct SettingsView: View {
                 HStack {
                     Text("版本")
                     Spacer()
-                    Text("v2.0.2（SwiftUI 原生精品版）")
+                    let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.3"
+                    let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "4"
+                    Text("v\(ver) (\(build))（SwiftUI 原生精品版）")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -1,4 +1,4 @@
-# 错题本 iOS / iPadOS 原生 SwiftUI 版（v2.0.0）
+# 错题本 iOS / iPadOS 原生 SwiftUI 版（v2.0.3）
 
 纯原生 SwiftUI（iOS 17+ / iPadOS 17+）打造，**零第三方依赖**，与根目录的网页版 PWA **完整保留、互不影响**，并通过同一个 **Supabase 空间码**实现题目与原图的实时双向互通。
 
@@ -10,7 +10,8 @@
   - iPhone 竖屏一键悬浮草稿纸，支持手指书写；
   - 3 色钢笔、3 档粗细、整笔/像素橡皮、套索、撤销/重做、白纸/米黄护眼纸底；
   - 切题或退出二刷自动彻底清空，绝不占用磁盘也不污染云端。
-- **双间隔复习引擎**：完整移植网页版 **FSRS-4.5 四档自适应** 与 **经典 D+1/3/7/14/30**。
+- **双间隔复习引擎**：完整移植网页版 **FSRS-4.5 四档自适应** 与 **经典 D+1/3/7/14/30**（连续 2 次答对已掌握，支持单题作答耗时 `elapsed_sec` 记录）。
+- **六段式结构化解析与安全同步**：内置 `StructuredExplanationView` 渲染 `▸ 3秒破题眼`、`▸ 人话翻译`、`✓`/`✗` 选项排雷；Supabase 空间码存系统 Keychain，原图通过私有桶鉴权下载，Realtime 使用 Broadcast 通道通知 + 增量拉取 + 离线删除墓碑持久化。
 - **原生拍卷与 AI 识题**：
   - 系统 `VNDocumentCameraViewController` 自动边缘识别、透视拉平、去阴影；
   - 交互式四角框选裁切 + 多页连拍；
@@ -22,7 +23,7 @@
 ## 无 Mac 云端编译与装机指南（SideStore / AltStore）
 
 1. 打开本仓库 GitHub **Actions** → 点击 `Build iOS SwiftUI App` 最近一次绿色运行记录。
-2. 在页面底部 **Artifacts** 下载 `Cuoti-iOS-v2.0.0-unsigned.zip`，解压得到 **`Cuoti-iOS-v2.0.0-unsigned.ipa`**。
+2. 在页面底部 **Artifacts** 下载 `Cuoti-iOS-v2.0.3-unsigned.zip`（文件名随 `ios/project.yml` 的 `MARKETING_VERSION` 自动同步），解压得到 **`Cuoti-iOS-v2.0.3-unsigned.ipa`**。
 3. 使用 **SideStore** 或 **AltStore / Sideloadly** 导入 `.ipa` 安装到 iPhone / iPad：
    - **关于小组件扩展（Widget Extension）**：免费 Apple ID 同时最多 3 个自签 App ID。使用 SideStore 安装时，若名额充足选择 **保留扩展（Keep Extensions）** 即可使用桌面小组件；若想省名额，选择 **移除扩展（Remove Extensions）** 也能完整使用主 App 全部功能。
 4. 安装打开后，进入 **「设置 → 云端同步」** 填入与网页版相同的**空间码**，点击「立即双向同步」即可拉取全部错题与原图。

@@ -301,7 +301,7 @@
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
-          <div class="k">版本</div><div id="appVer">v1.2.8</div>
+          <div class="k">版本</div><div id="appVer">v1.2.9</div>
           <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
@@ -394,6 +394,11 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="sw-update-bar" id="swUpdateBar" role="alert" hidden>
+  <span>发现新版本</span>
+  <button type="button" class="toast-act" id="swUpdateReload">立即刷新</button>
+  <button type="button" class="sw-update-x" id="swUpdateDismiss" aria-label="忽略">✕</button>
+</div>
 <div id="printDoc" class="print-doc" aria-hidden="true"></div>
 <input type="file" id="fileCam" accept="image/*" capture="environment" style="display:none">
 <input type="file" id="fileAlbum" accept="image/*" multiple style="display:none">
@@ -415,11 +420,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         if (!nw) return;
         nw.addEventListener('statechange', function () {
           if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-            var t = document.getElementById('toast');
-            if (t) {
-              t.innerHTML = '发现新版本 <button class="toast-act" onclick="location.reload()">立即刷新</button>';
-              t.style.pointerEvents = 'auto';
-              t.classList.add('on');
+            var bar = document.getElementById('swUpdateBar');
+            if (bar) {
+              bar.hidden = false;
+              var rb = document.getElementById('swUpdateReload');
+              var db = document.getElementById('swUpdateDismiss');
+              if (rb) rb.onclick = function () { location.reload(); };
+              if (db) db.onclick = function () { bar.hidden = true; };
             }
           }
         });

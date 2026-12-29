@@ -234,10 +234,7 @@ struct QuestionDetailView: View {
                                 StatusPill(text: q.method, color: .indigo)
                             }
                         }
-                        Text(q.explanation.isEmpty ? "暂无详细解析" : q.explanation)
-                            .font(.subheadline)
-                            .lineSpacing(4)
-                            .textSelection(.enabled)
+                        StructuredExplanationView(text: q.explanation, isTuTui: q.isTuTui)
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -266,6 +263,11 @@ struct QuestionDetailView: View {
                                 if let engine = h.engine {
                                     Text(engine.uppercased()).font(.caption2).foregroundStyle(.secondary)
                                 }
+                                if let sec = h.elapsed_sec, sec > 0 {
+                                    Text(Self.formatElapsed(sec))
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
                                 Spacer()
                                 if let nr = h.next_review {
                                     Text("→ \(nr)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
@@ -293,5 +295,14 @@ struct QuestionDetailView: View {
             .padding(16)
         }
         .background(Color(.systemGroupedBackground))
+    }
+
+    private static func formatElapsed(_ sec: Int) -> String {
+        if sec >= 60 {
+            let m = sec / 60
+            let s = sec % 60
+            return String(format: "%d分%02d秒", m, s)
+        }
+        return "\(sec)s"
     }
 }

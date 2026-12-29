@@ -703,6 +703,18 @@ body.ink-full-on .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 .toast-act { border: 0; background: transparent; color: #8FB0FF; font-weight: 700; font-size: 14px; padding: 0 0 0 8px; white-space: nowrap; }
+.sw-update-bar {
+  position: fixed; left: 50%; top: calc(10px + env(safe-area-inset-top));
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  background: var(--toast-bg); color: #fff;
+  padding: 9px 14px; border-radius: 999px;
+  font-size: 14px; z-index: 60;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .2);
+}
+.sw-update-bar[hidden] { display: none; }
+.sw-update-x { border: 0; background: transparent; color: rgba(255,255,255,.72); font-size: 14px; padding: 0 2px; cursor: pointer; }
 
 .hint { font-size: 12px; color: var(--muted); line-height: 1.55; margin-top: 6px; }
 .attach-note { font-size: 12px; color: var(--sub); background: var(--fill); border-radius: 10px; padding: 8px 10px; margin: 0 0 8px; line-height: 1.55; }

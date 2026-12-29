@@ -271,7 +271,7 @@
   const SDK = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.js';
 
   function defaults() {
-    return { space: '', auto: true, status: 'off', lastAt: '', lastCount: 0, lastErr: '' };
+    return { space: '', enabled: true, auto: true, status: 'off', lastAt: '', lastCount: 0, lastErr: '', lastPullTs: 0 };
   }
   function getCfg() {
     try { return Object.assign(defaults(), JSON.parse(localStorage.getItem(CFG_KEY) || '{}')); }
@@ -283,18 +283,42 @@
     return c;
   }
 
+  const TOMBSTONE_KEY = 'cloud_tombstones';
   let sb = null;
   let channel = null;
   let connecting = null;
   let timer = null;
+  let reconnectTimer = null;
   let pushing = false;
+  let manualDisconnect = false;
   let sig = new Map();
   let syncPingPending = false;
   let syncPingTimer = null;
   let onChange = function () {};
 
+  async function loadTombstones() {
+    const DB = root.CuotiStore;
+    if (!DB || !DB.getKV) return {};
+    try {
+      const v = await DB.getKV(TOMBSTONE_KEY);
+      return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+    } catch (_) { return {}; }
+  }
+
+  async function saveTombstones(map) {
+    const DB = root.CuotiStore;
+    if (!DB || !DB.setKV) return;
+    try { await DB.setKV(TOMBSTONE_KEY, map || {}); } catch (_) {}
+  }
+
+  async function resetState() {
+    sig = new Map();
+    await saveTombstones({});
+    setCfg({ lastPullTs: 0 });
+  }
+
   function sendSyncSignal() {
-    if (!sb || !channel) return;
+    if (!sb || !channel || manualDisconnect) return;
     if (getCfg().status !== 'live') { syncPingPending = true; return; }
     try {
       const r = channel.send({ type: 'broadcast', event: 'sync', payload: { t: Date.now() } });
@@ -307,11 +331,14 @@
     if (syncPingTimer) clearTimeout(syncPingTimer);
     syncPingTimer = setTimeout(() => {
       syncPingTimer = null;
-      pullAll().catch(() => {});
+      pullAll({ full: false }).catch(() => {});
     }, 300);
   }
 
-  function isOn() { return !!getCfg().space && !!sb; }
+  function isOn() {
+    const c = getCfg();
+    return !!c.space && c.enabled !== false && !!sb;
+  }
 
   function loadSdk() {
     return new Promise((resolve, reject) => {
@@ -397,18 +424,22 @@
       try { have = await DB.getImage(key); } catch (e) { have = null; }
       if (have) continue;
       try {
-        const url = sb.storage.from(BUCKET).getPublicUrl(q.imgs[key]).data.publicUrl;
-        const res = await fetch(url);
-        if (!res.ok) continue;
-        await DB.saveImage(key, await res.blob());
+        const remotePath = q.imgs[key];
+        if (!remotePath) continue;
+        const { data, error } = await sb.storage.from(BUCKET).download(remotePath);
+        if (error || !data) continue;
+        await DB.saveImage(key, data);
       } catch (e) { /* 单张失败不挡整体 */ }
     }
   }
 
-  async function applyRow(row, idx, byId) {
+  async function applyRow(row, idx, byId, tombstones) {
     const q = row && row.payload;
     if (!q || !q.id) return 0;
     const ru = Number(row.updated_at) || Number(q.u) || 0;
+    if (tombstones && tombstones[q.id] && ru <= Number(tombstones[q.id])) {
+      return 0;
+    }
     if (q.deleted) {
       const i = idx.questions.findIndex((x) => x.id === q.id);
       if (i >= 0) {
@@ -422,35 +453,70 @@
     }
     const local = byId.get(q.id);
     if (!local) {
-      q.u = ru;
-      idx.questions.push(q);
-      byId.set(q.id, q);
-      await pullImages(q);
+      const added = Object.assign({}, q, { u: ru });
+      idx.questions.push(added);
+      byId.set(q.id, added);
+      await pullImages(added);
       return 1;
     }
     const lu = Number(local.u) || 0;
     if (ru > lu) {
-      Object.assign(local, q, { u: ru });
-      await pullImages(local);
+      const nextQ = Object.assign({}, q, { u: ru });
+      const i = idx.questions.findIndex((x) => x.id === q.id);
+      if (i >= 0) idx.questions[i] = nextQ;
+      byId.set(q.id, nextQ);
+      await pullImages(nextQ);
       return 2;
     }
     return 0;
   }
 
-  async function pullAll() {
+  async function flushTombstones() {
+    if (!sb) return 0;
+    const tombstones = await loadTombstones();
+    const ids = Object.keys(tombstones);
+    if (!ids.length) return 0;
+    let flushed = 0;
+    let changed = false;
+    for (const id of ids) {
+      try {
+        await deleteRow(id, { skipSignal: true });
+        delete tombstones[id];
+        sig.delete(id);
+        flushed += 1;
+        changed = true;
+      } catch (e) {
+        setCfg({ lastErr: String((e && e.message) || e) });
+      }
+    }
+    if (changed) await saveTombstones(tombstones);
+    return flushed;
+  }
+
+  async function pullAll(opts) {
     if (!sb) return 0;
     const c = getCfg();
     const DB = root.CuotiStore;
     const idx = await DB.getIndex();
     const byId = new Map(idx.questions.map((q) => [q.id, q]));
+    const tombstones = await loadTombstones();
+    const useFull = !!(opts && opts.full) || !c.lastPullTs || idx.questions.length === 0;
+    const sinceTs = useFull ? 0 : (Number(c.lastPullTs) || 0);
+    let maxTs = sinceTs;
     let changed = 0;
     let from = 0;
     const size = 500;
     while (true) {
-      const r = await sb.from(TABLE).select('qid,payload,updated_at').eq('space', c.space).order('qid').range(from, from + size - 1);
+      let query = sb.from(TABLE).select('qid,payload,updated_at').eq('space', c.space);
+      if (sinceTs > 0) query = query.gt('updated_at', sinceTs);
+      const r = await query.order('updated_at').order('qid').range(from, from + size - 1);
       if (r.error) throw r.error;
       const rows = r.data || [];
-      for (const row of rows) changed += await applyRow(row, idx, byId);
+      for (const row of rows) {
+        const ru = Number(row.updated_at) || 0;
+        if (ru > maxTs) maxTs = ru;
+        changed += await applyRow(row, idx, byId, tombstones);
+      }
       if (rows.length < size) break;
       from += size;
     }
@@ -461,38 +527,65 @@
       snapshot(idx);
       onChange();
     }
-    setCfg({ lastCount: idx.questions.length, lastAt: new Date().toISOString(), lastErr: '', status: 'live' });
+    setCfg({ lastCount: idx.questions.length, lastAt: new Date().toISOString(), lastErr: '', status: 'live', lastPullTs: maxTs });
     return changed;
   }
 
   async function pushAll(onStep) {
     if (!sb) throw new Error('还没连上云端');
+    const flushed = await flushTombstones();
     const DB = root.CuotiStore;
     const idx = await DB.getIndex();
     const c = getCfg();
-    const r = await sb.from(TABLE).select('qid,updated_at').eq('space', c.space).limit(5000);
-    if (r.error) throw r.error;
-    const map = new Map((r.data || []).map((x) => [x.qid, Number(x.updated_at) || 0]));
+    const map = new Map();
+    let from = 0;
+    const pageSize = 500;
+    while (true) {
+      const r = await sb.from(TABLE).select('qid,updated_at').eq('space', c.space).order('qid').range(from, from + pageSize - 1);
+      if (r.error) throw r.error;
+      const rows = r.data || [];
+      for (const x of rows) map.set(x.qid, Number(x.updated_at) || 0);
+      if (rows.length < pageSize) break;
+      from += pageSize;
+    }
     let n = 0;
+    const pushed = [];
     for (const q of idx.questions) {
       const srv = map.get(q.id) || 0;
       const lu = Number(q.u) || 0;
       if (srv && srv >= lu) continue;
       if (onStep) onStep('上传题目 ' + (n + 1) + '…');
-      q.u = Date.now();
+      q.u = Math.max(Date.now(), lu);
       await pushQuestion(q);
+      pushed.push(q);
       n += 1;
     }
-    if (n) {
-      await DB.saveIndex(idx);
-      sendSyncSignal();
+    if (pushed.length) {
+      const latestIdx = await DB.getIndex();
+      let dirty = false;
+      for (const pq of pushed) {
+        const target = latestIdx.questions.find((x) => x.id === pq.id);
+        if (!target) continue;
+        if (pq.imgs && JSON.stringify(target.imgs || {}) !== JSON.stringify(pq.imgs)) {
+          target.imgs = Object.assign({}, pq.imgs);
+          dirty = true;
+        }
+        if ((Number(target.u) || 0) < (Number(pq.u) || 0)) {
+          target.u = pq.u;
+          dirty = true;
+        }
+      }
+      if (dirty) await DB.saveIndex(latestIdx);
+      snapshot(latestIdx);
+    } else {
+      snapshot(idx);
     }
-    snapshot(idx);
+    if (n || flushed) sendSyncSignal();
     setCfg({ lastCount: idx.questions.length, lastAt: new Date().toISOString() });
     return n;
   }
 
-  async function deleteRow(id) {
+  async function deleteRow(id, opts) {
     if (!sb) return;
     const now = Date.now();
     const r = await sb.from(TABLE).upsert({
@@ -502,7 +595,7 @@
       updated_at: now
     }, { onConflict: 'space,qid' });
     if (r.error) throw r.error;
-    sendSyncSignal();
+    if (!(opts && opts.skipSignal)) sendSyncSignal();
   }
 
   function snapshot(idx) {
@@ -510,36 +603,61 @@
   }
 
   async function runDiff() {
-    if (!sb || !getCfg().auto) return;
+    if (!sb || !getCfg().auto || getCfg().enabled === false) return;
     if (pushing) { schedulePush(); return; }
     pushing = true;
     try {
       const DB = root.CuotiStore;
       const idx = await DB.getIndex();
+      const tombstones = await loadTombstones();
+      let tombDirty = false;
       const now = Date.now();
       const changed = [];
       const seen = new Set();
       for (const q of idx.questions) {
         seen.add(q.id);
+        if (tombstones[q.id]) { delete tombstones[q.id]; tombDirty = true; }
         const s = JSON.stringify(q);
         if (sig.get(q.id) !== s) { q.u = now; changed.push(q); }
       }
       const gone = Array.from(sig.keys()).filter((id) => !seen.has(id));
-      if (changed.length) {
-        await DB.saveIndex(idx);
-        for (const q of changed) {
-          try {
-            await pushQuestion(q);
-            sig.set(q.id, JSON.stringify(q));
-          } catch (e) {
-            setCfg({ lastErr: String((e && e.message) || e) });
-          }
+      for (const id of gone) {
+        tombstones[id] = now;
+        tombDirty = true;
+      }
+      if (tombDirty) await saveTombstones(tombstones);
+
+      const pushedOk = [];
+      for (const q of changed) {
+        try {
+          await pushQuestion(q);
+          pushedOk.push(q);
+        } catch (e) {
+          setCfg({ lastErr: String((e && e.message) || e) });
         }
       }
-      for (const id of gone) {
-        try { await deleteRow(id); sig.delete(id); } catch (e) { /* 断网稍后再删 */ }
+      if (pushedOk.length) {
+        const latestIdx = await DB.getIndex();
+        let idxDirty = false;
+        for (const pq of pushedOk) {
+          const target = latestIdx.questions.find((x) => x.id === pq.id);
+          if (!target) continue;
+          if (pq.imgs && JSON.stringify(target.imgs || {}) !== JSON.stringify(pq.imgs)) {
+            target.imgs = Object.assign({}, pq.imgs);
+            idxDirty = true;
+          }
+          if ((Number(target.u) || 0) < (Number(pq.u) || 0)) {
+            target.u = pq.u;
+            idxDirty = true;
+          }
+          const sameContent = JSON.stringify(Object.assign({}, target, { u: pq.u, imgs: pq.imgs })) === JSON.stringify(pq);
+          if (sameContent) sig.set(pq.id, JSON.stringify(target));
+        }
+        if (idxDirty) await DB.saveIndex(latestIdx);
       }
-      if (changed.length || gone.length) {
+
+      const flushed = await flushTombstones();
+      if (pushedOk.length || flushed) {
         setCfg({ lastAt: new Date().toISOString(), lastCount: idx.questions.length });
         sendSyncSignal();
       }
@@ -550,45 +668,16 @@
 
   function schedulePush() {
     const c = getCfg();
-    if (!c.space || !c.auto) return;
+    if (!c.space || c.enabled === false || !c.auto) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => { timer = null; runDiff(); }, 800);
-  }
-
-  function onRemote(payload) {
-    const DB = root.CuotiStore;
-    const space = getCfg().space;
-    (async () => {
-      if (!payload || !payload.new) {
-        const old = payload && payload.old;
-        if (!old || old.space !== space || !old.qid) return;
-        const idx = await DB.getIndex();
-        const i = idx.questions.findIndex((q) => q.id === old.qid);
-        if (i >= 0) {
-          idx.questions.splice(i, 1);
-          await DB.saveIndex(idx);
-          sig.delete(old.qid);
-          onChange();
-        }
-        return;
-      }
-      const row = payload.new;
-      if (row.space !== space) return;
-      const idx = await DB.getIndex();
-      const byId = new Map(idx.questions.map((q) => [q.id, q]));
-      const n = await applyRow(row, idx, byId);
-      if (n) {
-        await DB.saveIndex(idx);
-        if (byId.get(row.qid)) sig.set(row.qid, JSON.stringify(byId.get(row.qid)));
-        else sig.delete(row.qid);
-        onChange();
-      }
-    })().catch(() => {});
   }
 
   async function connect() {
     const c = getCfg();
     if (!c.space) throw new Error('先填空间码');
+    if (c.enabled === false) { setCfg({ status: 'off' }); return; }
+    manualDisconnect = false;
     if (sb && channel) return;
     if (connecting) return connecting;
     connecting = (async () => {
@@ -600,19 +689,23 @@
           auth: { persistSession: false, autoRefreshToken: false }
         });
       }
-      await pullAll();
+      await flushTombstones();
+      await pullAll({ full: false });
+      if (manualDisconnect) return;
       if (channel) { try { sb.removeChannel(channel); } catch (e) { /* ignore */ } }
       channel = sb.channel('cuoti-' + c.space)
-        .on('postgres_changes', { event: '*', schema: 'public', table: TABLE, filter: 'space=eq.' + c.space }, onRemote)
         .on('broadcast', { event: 'sync' }, onSyncBroadcast)
         .subscribe((st) => {
           if (st === 'SUBSCRIBED') {
             setCfg({ status: 'live' });
             if (syncPingPending) { syncPingPending = false; sendSyncSignal(); }
-          }
-          else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') {
+          } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') {
+            if (manualDisconnect || getCfg().enabled === false) return;
             setCfg({ status: 'connecting' });
-            setTimeout(() => {
+            if (reconnectTimer) clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              if (manualDisconnect || getCfg().enabled === false) return;
               channel = null;
               connect().catch(() => {});
             }, 5000);
@@ -625,43 +718,55 @@
   }
 
   async function reconnect() {
-    try { if (sb && channel) await sb.removeChannel(channel); } catch (e) { /* ignore */ }
+    manualDisconnect = false;
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    setCfg({ enabled: true });
+    const curSb = sb;
+    const curCh = channel;
     channel = null;
     sb = null;
+    try { if (curSb && curCh) await curSb.removeChannel(curCh); } catch (e) { /* ignore */ }
     await connect();
   }
 
   async function disconnect() {
-    try { if (sb && channel) await sb.removeChannel(channel); } catch (e) { /* ignore */ }
+    manualDisconnect = true;
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    if (syncPingTimer) { clearTimeout(syncPingTimer); syncPingTimer = null; }
+    if (timer) { clearTimeout(timer); timer = null; }
+    const curSb = sb;
+    const curCh = channel;
     channel = null;
     sb = null;
-    setCfg({ status: 'off' });
+    try { if (curSb && curCh) await curSb.removeChannel(curCh); } catch (e) { /* ignore */ }
+    setCfg({ status: 'off', enabled: false });
   }
 
   async function init() {
     const c = getCfg();
-    if (!c.space) { setCfg({ status: 'off' }); return; }
+    if (!c.space || c.enabled === false) { setCfg({ status: 'off' }); return; }
     try {
       await connect();
       await pushAll();
-      await pullAll();
     } catch (e) {
       setCfg({ status: 'error', lastErr: String((e && e.message) || e) });
     }
   }
 
-  async function syncNow(onStep) {
+  async function syncNow(onStep, opts) {
+    const full = !(opts && opts.full === false);
+    if (getCfg().enabled === false) setCfg({ enabled: true });
+    manualDisconnect = false;
     if (!sb) await connect();
-    await pullAll();
+    await pullAll({ full });
     const n = await pushAll(onStep);
-    await pullAll();
     return { pushed: n, total: getCfg().lastCount, at: getCfg().lastAt };
   }
 
   async function removeStoragePaths(paths) { if (!sb || !paths || !paths.length) return; try { await sb.storage.from(BUCKET).remove(paths); } catch (_) {} }
   root.CuotiCloud = {
     getCfg, setCfg, removeStoragePaths, connect, reconnect, disconnect, init, syncNow, pushAll, pullAll,
-    schedulePush, deleteRow, snapshot, isOn,
+    schedulePush, deleteRow, snapshot, resetState, isOn,
     setOnChange: (fn) => { onChange = fn || function () {}; }
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

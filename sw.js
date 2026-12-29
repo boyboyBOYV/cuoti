@@ -1,5 +1,5 @@
-/* 错题本 Service Worker · cuoti-2026-12-27-v10 */
-const CACHE = 'cuoti-2026-12-27-v10';
+/* 错题本 Service Worker · cuoti-2026-12-29-v11 */
+const CACHE = 'cuoti-2026-12-29-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -45,6 +45,19 @@ self.addEventListener('fetch', (e) => {
         if (hit) { e.waitUntil(net); return hit; }
         return net.then((r) => r || new Response('离线状态下无法加载页面。', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }));
       })
+    );
+    return;
+  }
+  const isCode = req.destination === 'script' || req.destination === 'style' || /\.(?:js|css)$/i.test(url.pathname);
+  if (isCode) {
+    e.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.ok && res.type === 'basic') {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy));
+        }
+        return res;
+      }).catch(() => caches.match(req).then((hit) => hit || new Response('离线状态下无法加载资源。', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })))
     );
     return;
   }

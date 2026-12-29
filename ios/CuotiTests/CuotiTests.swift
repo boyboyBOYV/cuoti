@@ -136,4 +136,141 @@ final class CuotiTests: XCTestCase {
         let header = String(data: data.prefix(5), encoding: .ascii)
         XCTAssertEqual(header, "%PDF-")
     }
+
+    func testExtraFieldsRoundTripPassthrough() throws {
+        let json = """
+        {
+          "id": "20261229-01-01",
+          "created": "2026-12-29",
+          "module": "判断推理",
+          "question_text": "包含未来字段的测试题",
+          "correct_answer": "C",
+          "future_flag": true,
+          "future_score": 42,
+          "future_ratio": 0.75,
+          "future_meta": {"source": "web", "tags": ["a", "b"]}
+        }
+        """
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        let q = try JSONDecoder().decode(Question.self, from: data)
+        XCTAssertEqual(q.extraFields["future_flag"], .bool(true))
+        XCTAssertEqual(q.extraFields["future_score"], .int(42))
+        XCTAssertEqual(q.extraFields["future_ratio"], .double(0.75))
+
+        let encoded = try JSONEncoder().encode(q)
+        let rawObj = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(rawObj["future_flag"] as? Bool, true)
+        XCTAssertEqual(rawObj["future_score"] as? Int, 42)
+        let meta = try XCTUnwrap(rawObj["future_meta"] as? [String: Any])
+        XCTAssertEqual(meta["source"] as? String, "web")
+    }
+
+    func testIsTuTuiExcludesZiLiaoFenXi() {
+        let ziLiao = Question(
+            id: "20261229-02-01",
+            module: "资料分析",
+            question_type: "综合分析",
+            question_text: "根据三视图和截面图统计数据回答问题",
+            correct_answer: "A"
+        )
+        XCTAssertFalse(ziLiao.isTuTui)
+
+        let tuTuiByModule = Question(
+            id: "20261229-02-02",
+            module: "图推",
+            question_text: "图形推理（见题目原图）",
+            correct_answer: "B"
+        )
+        XCTAssertTrue(tuTuiByModule.isTuTui)
+
+        let tuTuiByType = Question(
+            id: "20261229-02-03",
+            module: "判断推理",
+            question_type: "空间重构",
+            question_text: "六面体展开图折叠后哪项正确",
+            correct_answer: "D"
+        )
+        XCTAssertTrue(tuTuiByType.isTuTui)
+    }
+
+    func testClassicMasteryAtTwoAndElapsedSec() {
+        var q = Question(
+            id: "20261229-03-01",
+            created: "2026-12-29",
+            module: "言语理解",
+            question_text: "经典掌握阈值测试",
+            correct_answer: "A"
+        )
+        FSRSEngine.applyClassic(to: &q, correct: true, today: "2026-12-29", elapsedSec: 38)
+        XCTAssertEqual(q.status, "待二刷")
+        XCTAssertEqual(q.review_history.last?.elapsed_sec, 38)
+
+        FSRSEngine.applyClassic(to: &q, correct: true, today: q.next_review, elapsedSec: 25)
+        XCTAssertEqual(q.status, "已掌握")
+        XCTAssertEqual(q.consecutive_correct, 2)
+        XCTAssertEqual(q.review_history.last?.elapsed_sec, 25)
+
+        FSRSEngine.applyFSRS(to: &q, rating: .again, today: "2027-01-10", elapsedSec: 52)
+        XCTAssertEqual(q.status, "待二刷")
+        XCTAssertEqual(q.review_history.last?.elapsed_sec, 52)
+    }
+
+    func testResilientOptionsDecode() throws {
+        // Array of objects
+        let objArrJSON = """
+        {
+          "id": "q-opt-1",
+          "module": "常识判断",
+          "question_text": "数组选项测试",
+          "options": [{"key": "A", "text": "甲"}, {"label": "B", "value": "乙"}],
+          "correct_answer": "A"
+        }
+        """
+        let q1 = try JSONDecoder().decode(Question.self, from: XCTUnwrap(objArrJSON.data(using: .utf8)))
+        XCTAssertEqual(q1.options?["A"], "甲")
+        XCTAssertEqual(q1.options?["B"], "乙")
+
+        // Mixed scalar dict
+        let mixedDictJSON = """
+        {
+          "id": "q-opt-2",
+          "module": "数量关系",
+          "question_text": "数字选项测试",
+          "options": {"A": 10, "B": 20.5, "C": "30"},
+          "correct_answer": "B"
+        }
+        """
+        let q2 = try JSONDecoder().decode(Question.self, from: XCTUnwrap(mixedDictJSON.data(using: .utf8)))
+        XCTAssertEqual(q2.options?["A"], "10")
+        XCTAssertEqual(q2.options?["B"], "20.5")
+        XCTAssertEqual(q2.options?["C"], "30")
+
+        // String array
+        let strArrJSON = """
+        {
+          "id": "q-opt-3",
+          "module": "政治理论",
+          "question_text": "字符串数组选项测试",
+          "options": ["一", "二", "三", "四"],
+          "correct_answer": "C"
+        }
+        """
+        let q3 = try JSONDecoder().decode(Question.self, from: XCTUnwrap(strArrJSON.data(using: .utf8)))
+        XCTAssertEqual(q3.options?["A"], "一")
+        XCTAssertEqual(q3.options?["D"], "四")
+    }
+
+    func testTombstonePersistenceRoundTrip() {
+        let store = LocalStore.shared
+        let backup = store.loadTombstones()
+        defer { store.saveTombstones(backup) }
+
+        var next = backup
+        let testKey = "__test_tombstone_20261229__"
+        next[testKey] = 1798500000123
+        store.saveTombstones(next)
+
+        let reloaded = store.loadTombstones()
+        XCTAssertEqual(reloaded[testKey], 1798500000123)
+    }
 }

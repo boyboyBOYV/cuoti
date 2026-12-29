@@ -1,5 +1,68 @@
 import Foundation
 
+/// 任意 JSON 值，用于无损透传网页版或未来新增的未知字段
+enum JSONValue: Codable, Equatable, Hashable {
+    case string(String)
+    case int(Int64)
+    case double(Double)
+    case bool(Bool)
+    case array([JSONValue])
+    case object([String: JSONValue])
+    case null
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() {
+            self = .null
+        } else if let b = try? c.decode(Bool.self) {
+            self = .bool(b)
+        } else if let i = try? c.decode(Int64.self) {
+            self = .int(i)
+        } else if let d = try? c.decode(Double.self) {
+            self = .double(d)
+        } else if let s = try? c.decode(String.self) {
+            self = .string(s)
+        } else if let arr = try? c.decode([JSONValue].self) {
+            self = .array(arr)
+        } else if let obj = try? c.decode([String: JSONValue].self) {
+            self = .object(obj)
+        } else {
+            self = .null
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .string(let s): try c.encode(s)
+        case .int(let i): try c.encode(i)
+        case .double(let d): try c.encode(d)
+        case .bool(let b): try c.encode(b)
+        case .array(let a): try c.encode(a)
+        case .object(let o): try c.encode(o)
+        case .null: try c.encodeNil()
+        }
+    }
+
+    var stringified: String? {
+        switch self {
+        case .string(let s): return s
+        case .int(let i): return String(i)
+        case .double(let d): return d.rounded() == d ? String(Int64(d)) : String(d)
+        case .bool(let b): return b ? "true" : "false"
+        case .null: return nil
+        case .array, .object: return nil
+        }
+    }
+}
+
+private struct AnyCodingKey: CodingKey {
+    var stringValue: String
+    var intValue: Int?
+    init?(stringValue: String) { self.stringValue = stringValue; self.intValue = nil }
+    init?(intValue: Int) { self.stringValue = String(intValue); self.intValue = intValue }
+}
+
 struct FSRSState: Codable, Equatable, Hashable {
     var s: Double
     var d: Double
@@ -89,6 +152,7 @@ struct Question: Codable, Identifiable, Equatable, Hashable {
     var imgs: [String: String]?
     var u: Int64?
     var deleted: Bool?
+    var extraFields: [String: JSONValue]
 
     init(
         id: String,
@@ -123,7 +187,8 @@ struct Question: Codable, Identifiable, Equatable, Hashable {
         fsrs: FSRSState? = nil,
         imgs: [String: String]? = nil,
         u: Int64? = nil,
-        deleted: Bool? = nil
+        deleted: Bool? = nil,
+        extraFields: [String: JSONValue] = [:]
     ) {
         self.id = id
         self.created = created
@@ -158,7 +223,18 @@ struct Question: Codable, Identifiable, Equatable, Hashable {
         self.imgs = imgs
         self.u = u
         self.deleted = deleted
+        self.extraFields = extraFields
     }
+
+    private static let knownKeys: Set<String> = [
+        "id", "created", "module", "question_no", "question_type", "material",
+        "set_id", "set_title", "set_index", "page_key", "page_keys", "tags",
+        "question_text", "options", "user_answer", "correct_answer",
+        "explanation", "method", "error_reason", "error_chain", "error_chain_note",
+        "fix", "speed_note", "status", "next_review", "interval_index",
+        "review_count", "consecutive_correct", "review_history",
+        "fsrs", "imgs", "u", "deleted"
+    ]
 
     enum CodingKeys: String, CodingKey {
         case id, created, module, question_no, question_type, material
@@ -219,7 +295,7 @@ struct Question: Codable, Identifiable, Equatable, Hashable {
         page_keys = (try? c.decode([String].self, forKey: .page_keys))?.filter { !$0.isEmpty } ?? []
         tags = (try? c.decode([String].self, forKey: .tags))?.filter { !$0.isEmpty } ?? []
         question_text = decodeString(.question_text)
-        options = try? c.decodeIfPresent([String: String].self, forKey: .options)
+        options = Self.decodeOptions(from: c)
         user_answer = decodeOptionalString(.user_answer)
         correct_answer = decodeString(.correct_answer)
         explanation = decodeString(.explanation)
@@ -242,6 +318,93 @@ struct Question: Codable, Identifiable, Equatable, Hashable {
         imgs = try? c.decodeIfPresent([String: String].self, forKey: .imgs)
         u = decodeInt64Optional(.u)
         deleted = try? c.decodeIfPresent(Bool.self, forKey: .deleted)
+
+        var extras: [String: JSONValue] = [:]
+        if let raw = try? decoder.container(keyedBy: AnyCodingKey.self) {
+            for key in raw.allKeys where !Self.knownKeys.contains(key.stringValue) {
+                if let val = try? raw.decode(JSONValue.self, forKey: key) {
+                    extras[key.stringValue] = val
+                }
+            }
+        }
+        extraFields = extras
+    }
+
+    private static func decodeOptions(from container: KeyedDecodingContainer<CodingKeys>) -> [String: String]? {
+        if let dict = try? container.decodeIfPresent([String: String].self, forKey: .options) {
+            return dict
+        }
+        if let valDict = try? container.decodeIfPresent([String: JSONValue].self, forKey: .options) {
+            var out: [String: String] = [:]
+            for (k, v) in valDict {
+                if let s = v.stringified { out[k] = s }
+            }
+            return out.isEmpty ? nil : out
+        }
+        if let objArr = try? container.decodeIfPresent([[String: JSONValue]].self, forKey: .options) {
+            var out: [String: String] = [:]
+            for (idx, item) in objArr.enumerated() {
+                let rawKey = item["key"]?.stringified ?? item["label"]?.stringified ?? (idx < CuotiConstants.optionKeys.count ? CuotiConstants.optionKeys[idx] : String(idx + 1))
+                let rawVal = item["text"]?.stringified ?? item["value"]?.stringified ?? item["content"]?.stringified ?? ""
+                let k = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !k.isEmpty { out[k] = rawVal }
+            }
+            return out.isEmpty ? nil : out
+        }
+        if let strArr = try? container.decodeIfPresent([String].self, forKey: .options) {
+            var out: [String: String] = [:]
+            for (idx, text) in strArr.enumerated() where idx < CuotiConstants.optionKeys.count {
+                out[CuotiConstants.optionKeys[idx]] = text
+            }
+            return out.isEmpty ? nil : out
+        }
+        return nil
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(created, forKey: .created)
+        try c.encode(module, forKey: .module)
+        try c.encode(question_no, forKey: .question_no)
+        try c.encode(question_type, forKey: .question_type)
+        try c.encode(material, forKey: .material)
+        try c.encodeIfPresent(set_id, forKey: .set_id)
+        try c.encode(set_title, forKey: .set_title)
+        try c.encode(set_index, forKey: .set_index)
+        try c.encodeIfPresent(page_key, forKey: .page_key)
+        try c.encode(page_keys, forKey: .page_keys)
+        try c.encode(tags, forKey: .tags)
+        try c.encode(question_text, forKey: .question_text)
+        try c.encodeIfPresent(options, forKey: .options)
+        try c.encodeIfPresent(user_answer, forKey: .user_answer)
+        try c.encode(correct_answer, forKey: .correct_answer)
+        try c.encode(explanation, forKey: .explanation)
+        try c.encode(method, forKey: .method)
+        try c.encode(error_reason, forKey: .error_reason)
+        try c.encode(error_chain, forKey: .error_chain)
+        try c.encode(error_chain_note, forKey: .error_chain_note)
+        try c.encode(fix, forKey: .fix)
+        try c.encode(speed_note, forKey: .speed_note)
+        try c.encode(status, forKey: .status)
+        try c.encode(next_review, forKey: .next_review)
+        try c.encode(interval_index, forKey: .interval_index)
+        try c.encode(review_count, forKey: .review_count)
+        try c.encode(consecutive_correct, forKey: .consecutive_correct)
+        try c.encode(review_history, forKey: .review_history)
+        try c.encodeIfPresent(fsrs, forKey: .fsrs)
+        try c.encodeIfPresent(imgs, forKey: .imgs)
+        try c.encodeIfPresent(u, forKey: .u)
+        try c.encodeIfPresent(deleted, forKey: .deleted)
+
+        if !extraFields.isEmpty {
+            var raw = encoder.container(keyedBy: AnyCodingKey.self)
+            for (k, v) in extraFields where !Self.knownKeys.contains(k) {
+                if let key = AnyCodingKey(stringValue: k) {
+                    try raw.encode(v, forKey: key)
+                }
+            }
+        }
     }
 
     var isMastered: Bool {
@@ -253,6 +416,8 @@ struct Question: Codable, Identifiable, Equatable, Hashable {
     }
 
     var isTuTui: Bool {
+        if module == "图推" { return true }
+        if module == "资料分析" { return false }
         let joined = "\(module) \(question_type) \(question_text)".lowercased()
         let keywords = ["图推", "图形推理", "空间重构", "立体拼合", "截面图", "三视图", "展开图", "六面体"]
         return keywords.contains { joined.contains($0) }

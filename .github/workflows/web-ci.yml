@@ -1,0 +1,44 @@
+name: Web CI
+
+on:
+  push:
+    paths:
+      - "index.html"
+      - "styles.css"
+      - "sw.js"
+      - "js/**"
+      - "tests/**"
+      - ".github/workflows/web-ci.yml"
+  pull_request:
+    paths:
+      - "index.html"
+      - "styles.css"
+      - "sw.js"
+      - "js/**"
+      - "tests/**"
+      - ".github/workflows/web-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  verify-web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Syntax check JS files
+        run: |
+          node --check js/app.js
+          node --check js/core.js
+          node --check js/fsrs.js
+          node --check js/store.js
+          node --check js/sync.js
+          node --check sw.js
+
+      - name: Run Web unit and invariant tests
+        run: node tests/test_cuoti_web.mjs

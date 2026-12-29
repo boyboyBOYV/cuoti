@@ -956,7 +956,10 @@
     let rem = 0;
     for (let i = session.pos; i < session.items.length; i++) {
       const it = session.items[i];
-      if (i === session.pos && it.type === 'set' && session.activeSet && session.activeSet.submitted) continue;
+      if (i === session.pos && it.type === 'set' && session.activeSet && session.activeSet.submitted) {
+        rem += session.activeSet.ids.filter((id) => session.activeSet.results[id] && session.activeSet.results[id].pendingSelf).length;
+        continue;
+      }
       if (i === session.pos && it.type === 'single' && session.answered) continue;
       rem += it.type === 'set' ? it.ids.length : 1;
     }
@@ -1196,9 +1199,16 @@
       }
       qSlot.innerHTML = `<div class="card">
         <div class="tiny muted" style="margin-bottom:6px">第 ${set.subPos + 1} 题 · ${esc(q.question_type || '未分类')}</div>
+        <div class="qimg" id="setSubImg"></div>
         <div class="qtext">${esc(q.question_text)}</div>
         ${optsHtml}
       </div>`;
+      const passageQ = findQ(set.ids[0]);
+      const passageKeys = new Set(passageQ ? imgKeysOfQ(passageQ) : []);
+      const subOwnKeys = imgKeysOfQ(q).filter((k) => k && !passageKeys.has(k));
+      if (subOwnKeys.length) {
+        loadQImage(Object.assign({}, q, { page_key: subOwnKeys[0], page_keys: subOwnKeys }), '#setSubImg', IS_IOS, true);
+      }
     }
 
     const sumSlot = $('#setSummarySlot');
@@ -1216,14 +1226,18 @@
       }
     } else {
       const graded = set.ids.map((id) => set.results[id]).filter((r) => r && !r.pendingSelf);
+      const pendingCount = set.ids.map((id) => set.results[id]).filter((r) => r && r.pendingSelf).length;
       const setOk = graded.filter((r) => r.right).length;
-      const cls = graded.length && setOk === graded.length ? 'ok' : (setOk === 0 ? 'bad' : 'mixed');
+      const cls = !graded.length ? 'mixed' : (setOk === graded.length ? 'ok' : (setOk === 0 ? 'bad' : 'mixed'));
       const overStr = set.totalSec > set.targetSec
         ? `超参考 ${set.totalSec - set.targetSec} 秒`
         : `参考 ${fmtSec(set.targetSec)} 内`;
+      const sumTitle = !graded.length
+        ? `整篇交卷 · 待自评 ${pendingCount} 题`
+        : `整篇交卷 · 答对 ${setOk}/${graded.length} 题${pendingCount ? `（待自评 ${pendingCount} 题）` : ''}`;
       if (sumSlot) {
         sumSlot.innerHTML = `<div class="fb ${cls}">
-          <div class="fb-t">整篇交卷 · 答对 ${setOk}/${graded.length} 题</div>
+          <div class="fb-t">${esc(sumTitle)}</div>
           <div class="fb-s">整篇用时 ${fmtSec(set.totalSec)}（${overStr}）</div>
           <div class="fb-n">平均每题 ${fmtSec(Math.round(set.totalSec / set.ids.length))} · 点击上方题号切换各题解析</div>
         </div>`;
@@ -1342,7 +1356,20 @@
       }
       const picked = set.picks[id] || '';
       const right = !!picked && answerKey(q.correct_answer) === answerKey(picked);
-      const timingIdx = session.timings.length;
+      let timingIdx = null;
+      if (qSec > 0) {
+        timingIdx = session.timings.length;
+        session.timings.push({
+          id: q.id,
+          module: q.module,
+          question_type: q.question_type,
+          question_text: q.question_text,
+          sec: qSec,
+          target: reviewTimeTargetOf(q),
+          right,
+          setKey: set.key
+        });
+      }
       const snap = useFsrs ? {
         fsrs: q.fsrs ? Object.assign({}, q.fsrs) : null,
         consecutive_correct: q.consecutive_correct,
@@ -1352,7 +1379,8 @@
         review_count: q.review_count,
         histLen: (q.review_history || []).length,
         elapsed_sec: qSec || undefined,
-        timingIdx
+        timingIdx,
+        rating: right ? 3 : 1
       } : null;
       const r = useFsrs
         ? window.CuotiFSRS.apply(q, right ? 3 : 1, state.today, qSec || undefined)
@@ -1368,18 +1396,6 @@
         useFsrs,
         pendingSelf: false
       };
-      if (qSec > 0) {
-        session.timings.push({
-          id: q.id,
-          module: q.module,
-          question_type: q.question_type,
-          question_text: q.question_text,
-          sec: qSec,
-          target: reviewTimeTargetOf(q),
-          right,
-          setKey: set.key
-        });
-      }
       gradedCount += 1;
       if (right) {
         setOk += 1;
@@ -1425,7 +1441,20 @@
     const useFsrs = getScheduler() === 'fsrs' && window.CuotiFSRS;
     const right = result === 'correct';
     const qSec = cur.sec || 0;
-    const timingIdx = session.timings.length;
+    let timingIdx = null;
+    if (qSec > 0) {
+      timingIdx = session.timings.length;
+      session.timings.push({
+        id: q.id,
+        module: q.module,
+        question_type: q.question_type,
+        question_text: q.question_text,
+        sec: qSec,
+        target: reviewTimeTargetOf(q),
+        right,
+        setKey: set.key
+      });
+    }
     const snap = useFsrs ? {
       fsrs: q.fsrs ? Object.assign({}, q.fsrs) : null,
       consecutive_correct: q.consecutive_correct,
@@ -1435,7 +1464,8 @@
       review_count: q.review_count,
       histLen: (q.review_history || []).length,
       elapsed_sec: qSec || undefined,
-      timingIdx
+      timingIdx,
+      rating: right ? 3 : 1
     } : null;
     const r = useFsrs
       ? window.CuotiFSRS.apply(q, right ? 3 : 1, state.today, qSec || undefined)
@@ -1451,18 +1481,6 @@
       useFsrs,
       pendingSelf: false
     };
-    if (qSec > 0) {
-      session.timings.push({
-        id: q.id,
-        module: q.module,
-        question_type: q.question_type,
-        question_text: q.question_text,
-        sec: qSec,
-        target: reviewTimeTargetOf(q),
-        right,
-        setKey: set.key
-      });
-    }
     if (right) session.ok += 1;
     else { session.bad += 1; session.wrongIds.push(q.id); }
     if (set._summaryRef) {
@@ -2349,7 +2367,7 @@
     });
   }
 
-  const answerKey = (v) => String(v == null ? '' : v).trim().toUpperCase().replace(/[^A-D]/g, '');
+  const answerKey = (v) => String(v == null ? '' : v).trim().toUpperCase().replace(/[^A-H]/g, '');
 
   async function pickAnswer(k) {
     if (session.answered) return;
@@ -2368,7 +2386,7 @@
       else if (v === k) b.classList.add('bad');
       else b.classList.add('dim');
     });
-    await settle(right ? 'correct' : 'incorrect', k, elapsedSec);
+    await settle(right ? 'correct' : 'incorrect', k, elapsedSec, true);
   }
 
   function showAnswerFallback() {
@@ -2382,19 +2400,24 @@
     if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); });
   }
 
-  async function settle(result, picked, elapsedSec) {
+  async function settle(result, picked, elapsedSec, fromPick) {
+    if (!fromPick && session.answered) return;
     const item = session.items[session.pos];
     const q = item && item.type === 'single' ? findQ(item.id) : null;
     if (!q) return;
+    session.answered = true;
     const sec = Number.isFinite(elapsedSec) && elapsedSec > 0 ? Math.round(elapsedSec) : reviewTimerStop();
     const target = reviewTimeTargetOf(q);
     const useFsrs = getScheduler() === 'fsrs' && window.CuotiFSRS;
-    const timingIdx = session.timings.length;
-    const prevSnapshot = useFsrs ? { fsrs: q.fsrs ? Object.assign({}, q.fsrs) : null, consecutive_correct: q.consecutive_correct, interval_index: q.interval_index, status: q.status, next_review: q.next_review, review_count: q.review_count, histLen: (q.review_history || []).length, elapsed_sec: sec, timingIdx } : null;
+    let timingIdx = null;
+    if (sec > 0) {
+      timingIdx = session.timings.length;
+      session.timings.push({ id: q.id, module: q.module, question_type: q.question_type, question_text: q.question_text, sec, target, right: result === 'correct' });
+    }
+    const prevSnapshot = useFsrs ? { fsrs: q.fsrs ? Object.assign({}, q.fsrs) : null, consecutive_correct: q.consecutive_correct, interval_index: q.interval_index, status: q.status, next_review: q.next_review, review_count: q.review_count, histLen: (q.review_history || []).length, elapsed_sec: sec > 0 ? sec : undefined, timingIdx, rating: result === 'correct' ? 3 : 1 } : null;
     const r = useFsrs
-      ? window.CuotiFSRS.apply(q, result === 'correct' ? 3 : 1, state.today, sec)
-      : L.applyReview(q, result, state.today, sec);
-    session.timings.push({ id: q.id, module: q.module, question_type: q.question_type, question_text: q.question_text, sec, target, right: result === 'correct' });
+      ? window.CuotiFSRS.apply(q, result === 'correct' ? 3 : 1, state.today, sec > 0 ? sec : undefined)
+      : L.applyReview(q, result, state.today, sec > 0 ? sec : undefined);
     await persist();
     if (result === 'correct') session.ok += 1;
     else { session.bad += 1; session.wrongIds.push(q.id); }
@@ -2432,6 +2455,14 @@
   }
 
   function nextQuestion() {
+    if (session.activeSet && session.activeSet.submitted) {
+      const pendingPos = session.activeSet.ids.findIndex((id) => session.activeSet.results[id] && session.activeSet.results[id].pendingSelf);
+      if (pendingPos >= 0) {
+        if (session.activeSet.subPos !== pendingPos) switchSetSub(pendingPos);
+        toast('请先完成本题自评后再继续');
+        return;
+      }
+    }
     session.activeSet = null;
     session.pos += 1;
     if (session.pos >= session.items.length) finishSession();
@@ -2693,6 +2724,18 @@
       });
     }
 
+    const replacingImages = !!(pendingImage && pageKey && !pageImageSaved);
+    if (replacingImages) {
+      if (pendingPages.length) {
+        for (let i = 0; i < pendingPages.length; i++) {
+          await DB.saveImage(pageKey + '-p' + (i + 1), pendingPages[i]);
+        }
+      } else {
+        await DB.saveImage(pageKey, pendingImage);
+      }
+      pageImageSaved = true;
+    }
+
     let rec = null;
     if (editing) {
       const fields = [
@@ -2701,6 +2744,7 @@
         'explanation', 'method', 'error_reason', 'error_chain', 'error_chain_note', 'fix', 'speed_note'
       ];
       fields.forEach((k) => { if (raw[k] !== undefined) editing[k] = raw[k]; });
+      if (pendingImage) delete editing.imgs;
       rec = editing;
     } else {
       let seq = Math.max(state.idx.meta.last_seq || 0, L.maxSeqOf(state.idx.questions)) + 1;
@@ -2711,16 +2755,6 @@
       state.idx.questions.push(rec);
     }
     await persist();
-    if (pendingImage && pageKey && !pageImageSaved) {
-      if (pendingPages.length) {
-        for (let i = 0; i < pendingPages.length; i++) {
-          await DB.saveImage(pageKey + '-p' + (i + 1), pendingPages[i]);
-        }
-      } else {
-        await DB.saveImage(pageKey, pendingImage);
-      }
-      pageImageSaved = true;
-    }
     const warn = $('#addWarn');
     if (warn) warn.classList.remove('on');
     return rec;
@@ -2842,7 +2876,9 @@
     if (!qs || qs.length < 2) return qs;
     let cur = null;
     let lastMaterial = '';
+    const autoAssigned = new Set();
     qs.forEach((q) => {
+      if (q.set_id) { cur = null; lastMaterial = ''; return; }
       if (q.module !== '资料分析') { cur = null; lastMaterial = ''; return; }
       const mat = String(q.material || '').trim();
       if (!cur) {
@@ -2852,8 +2888,9 @@
         cur = { id: newSetId(), n: 0 };
       }
       q.set_id = cur.id;
-      q.set_title = '材料题组';
+      if (!q.set_title) q.set_title = '材料题组';
       q.set_index = cur.n + 1;
+      autoAssigned.add(q);
       cur.n += 1;
       if (mat) lastMaterial = mat;
       if (!q.question_no) q.question_no = String(cur.n);
@@ -2861,7 +2898,7 @@
     const counts = {};
     qs.forEach((q) => { if (q.set_id) counts[q.set_id] = (counts[q.set_id] || 0) + 1; });
     qs.forEach((q) => {
-      if (q.set_id && counts[q.set_id] < 2) {
+      if (autoAssigned.has(q) && q.set_id && counts[q.set_id] < 2) {
         delete q.set_id; delete q.set_title; delete q.set_index;
       }
     });
@@ -2869,10 +2906,10 @@
   }
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-  async function loadQImage(q, sel, fold) {
+  async function loadQImage(q, sel, fold, keepUrls) {
     const box = $(sel);
     if (!box || !q) return 0;
-    revokeSheetImgUrls();
+    if (!keepUrls) revokeSheetImgUrls();
     const keys = (q.page_keys && q.page_keys.length) ? q.page_keys : [q.page_key || q.id];
     const html = [];
     for (const key of keys) {
@@ -3720,7 +3757,7 @@
   function openQueueTextSheet() {
     let pickedUA = '';
     openSheet(`
-      <div class="sheet-head"><div class="t">粘贴文字题 · 用 Gemini 讲</div><button class="x" id="sx">✕</button></div>
+      <div class="sheet-head"><div class="t">粘贴文字题 · 用 Gemini 讲</div><button class="x" id="sx" data-close>✕</button></div>
       <div class="field" style="margin-top:6px">
         <label>题目文字（题干和选项整段贴进来）</label>
         <textarea class="textarea" id="qaiText" style="min-height:150px" placeholder="在这里粘贴从刷题软件或网页复制的题目…"></textarea>
@@ -3782,7 +3819,7 @@
     const albSub = isGemini ? '支持一次多选，逐张框选后存云端' : '支持一次多选，逐张框选后即时拆题';
     const txtSub = isGemini ? '直接扔进待精讲队列，免截图' : '展开表单粘贴题干后点「AI 讲解并填表」';
     openSheet(`
-      <div class="sheet-head"><div class="t">${esc(title)}</div><button class="x" id="sx">✕</button></div>
+      <div class="sheet-head"><div class="t">${esc(title)}</div><button class="x" id="sx" data-close>✕</button></div>
       <div class="sheet-act-list">
         <button class="sheet-act" id="imCam" type="button">
           <span class="sheet-act-t">拍照</span>
@@ -4402,7 +4439,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
 
   async function copyPrompt() {
     const raw = gather();
-    const p = buildPrompt(raw) + '\n\n【输出契约】\n' + SYS_PROMPT.replace('你是行测错题私教，服务对象是备考国考行政执法卷与福建省考的考生。', '');
+    const p = buildPrompt(raw) + '\n\n【输出契约】\n' + SYS_PROMPT.replace('你是行测错题私教，服务对象是备考国考行政执法卷、福建省考和广东省考的考生。', '');
     const ok = await copyText(p);
     toast(ok ? '提示词已复制，粘贴到豆包发我' : '复制失败，手动全选复制');
   }
@@ -5343,7 +5380,14 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     const prevLastSeq = state.idx.meta.last_seq;
     qs.forEach((q) => {
       const err = L.validate(q);
-      if (err) { if (/question_text/.test(err)) why.noText++; else if (/correct_answer/.test(err)) why.noAnswer++; else why.noText++; return; }
+      if (err) {
+        const isPendingAI = q.question_type === '待AI精讲' || (Array.isArray(q.tags) && q.tags.includes('待AI精讲'));
+        const okPending = isPendingAI && q.question_text && String(q.question_text).trim() && /correct_answer/.test(err) && !/question_text|module/.test(err);
+        if (!okPending) {
+          if (/question_text/.test(err)) why.noText++; else if (/correct_answer/.test(err)) why.noAnswer++; else why.noText++;
+          return;
+        }
+      }
       const all = state.idx.questions.concat(toAdd);
       if (q.id && all.some((x) => x.id === q.id)) { why.dup++; return; }
       const src = importPage ? Object.assign({}, q, { page_key: importPage.page_key, page_keys: importPage.page_keys }) : q;
@@ -5358,6 +5402,9 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       rec.review_count = q.review_count || 0;
       rec.consecutive_correct = q.consecutive_correct || 0;
       rec.review_history = Array.isArray(q.review_history) ? q.review_history : [];
+      if (q.fsrs && typeof q.fsrs === 'object') rec.fsrs = Object.assign({}, q.fsrs);
+      if (q.imgs && typeof q.imgs === 'object') rec.imgs = Object.assign({}, q.imgs);
+      if (Number.isFinite(Number(q.u)) && Number(q.u) > 0) rec.u = Number(q.u);
       state.idx.meta.last_seq = Math.max(seq, seqOfId(rec.id), state.idx.meta.last_seq);
       toAdd.push(rec);
       added++;
@@ -5963,6 +6010,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
           snap = session._lastFsrsSnap;
         }
         if (q && snap && window.CuotiFSRS) {
+          const prevRight = fqid && session.activeSet && session.activeSet.results[fqid]
+            ? !!session.activeSet.results[fqid].right
+            : (snap.rating !== 1);
+          const newRight = (rating !== 1);
           q.fsrs = snap.fsrs ? Object.assign({}, snap.fsrs) : undefined;
           q.consecutive_correct = snap.consecutive_correct;
           q.interval_index = snap.interval_index;
@@ -5971,10 +6022,26 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
           q.review_count = snap.review_count;
           if (Array.isArray(q.review_history)) q.review_history = q.review_history.slice(0, snap.histLen);
           const nr = window.CuotiFSRS.apply(q, rating, state.today, snap.elapsed_sec);
+          snap.rating = rating;
           if (Number.isInteger(snap.timingIdx) && session.timings[snap.timingIdx]) {
-            session.timings[snap.timingIdx].right = (rating !== 1);
+            session.timings[snap.timingIdx].right = newRight;
+          }
+          if (prevRight !== newRight) {
+            if (newRight) {
+              session.ok += 1;
+              session.bad = Math.max(0, session.bad - 1);
+              session.wrongIds = session.wrongIds.filter((id) => id !== q.id);
+            } else {
+              session.ok = Math.max(0, session.ok - 1);
+              session.bad += 1;
+              if (!session.wrongIds.includes(q.id)) session.wrongIds.push(q.id);
+            }
+            if (fqid && session.activeSet && session.activeSet._summaryRef) {
+              session.activeSet._summaryRef.ok = Math.max(0, session.activeSet._summaryRef.ok + (newRight ? 1 : -1));
+            }
           }
           if (fqid && session.activeSet && session.activeSet.results[fqid]) {
+            session.activeSet.results[fqid].right = newRight;
             session.activeSet.results[fqid].nextReview = nr.next_review;
             session.activeSet.results[fqid].intervalDays = nr.interval_days;
             session.activeSet.results[fqid].status = q.status;
@@ -6097,7 +6164,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       const nowToday = L.todayStr();
       if (nowToday !== state.today) {
         state.today = nowToday;
-        try { state.notes = (await DB.getDaily(state.today)) || []; } catch (_) { state.notes = []; }
+        try { state.notes = ((await DB.getDaily(state.today))?.notes) || []; } catch (_) { state.notes = []; }
         renderTop(); renderNav(); renderToday(); renderList(); if (state.tab === 'stats') renderStats();
       }
     };
@@ -6237,6 +6304,10 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     $('#btnWipe').addEventListener('click', async () => {
       if (!confirm('清空后本机所有错题、记录、图片都会消失，且无法恢复。确定？')) return;
       if (!confirm('再确认一次：真的清空？')) return;
+      if (CLOUD) {
+        try { await CLOUD.disconnect(); } catch (_) {}
+        try { if (CLOUD.resetState) await CLOUD.resetState(); } catch (_) {}
+      }
       await DB.wipe();
       state.idx = { meta: { last_seq: 0 }, questions: [] };
       state.notes = [];
@@ -6257,10 +6328,13 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
         const btn = $('#btnCloudSave');
         btn.disabled = true;
         try {
-          CLOUD.setCfg({ space, status: 'connecting', lastErr: '' });
+          const prev = CLOUD.getCfg();
+          const changedSpace = prev.space !== space;
+          CLOUD.setCfg({ space, enabled: true, status: 'connecting', lastErr: '', lastPullTs: changedSpace ? 0 : (prev.lastPullTs || 0) });
           await CLOUD.reconnect();
-          const r = await CLOUD.syncNow((t) => cloudMsg(t));
-          cloudMsg('已连接 · 云端 ' + r.total + ' 题' + (r.pushed ? ' · 本次上传 ' + r.pushed + ' 题' : ''), 'ok');
+          const pushed = await CLOUD.pushAll((t) => cloudMsg(t));
+          const total = (CLOUD.getCfg().lastCount) || state.idx.questions.length;
+          cloudMsg('已连接 · 云端 ' + total + ' 题' + (pushed ? ' · 本次上传 ' + pushed + ' 题' : ''), 'ok');
           toast('云端已连接');
           await afterSync();
         } catch (e) {

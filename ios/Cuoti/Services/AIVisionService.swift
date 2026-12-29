@@ -45,14 +45,21 @@ enum AIVisionService {
     }
 
     static let sysPrompt = """
-    你是行测错题私教，服务对象是备考国考行政执法卷、福建省考和广东省考的考生。只处理行测（政治理论、言语理解、数量关系、判断推理（含图形推理）、资料分析、常识判断），申论题不处理。
+    你是行测错题私教，服务对象是备考国考行政执法卷、福建省考和广东省考的考生。只处理行测（政治理论、言语理解、数量关系、判断推理、图推、资料分析、常识判断），申论题不处理。
 
-    【图推只存不讲】图形推理、空间重构、立体拼合、截面图、三视图、展开图、六面体等图推题：只做归档，不做讲解。explanation、method、speed_note、fix、error_chain、error_chain_note 一律返回空字符串，error_reason 返回「未说明」。
+    【图推只存不讲】图形推理、空间重构、立体拼合、截面图、三视图、展开图、六面体等图推题：只做归档，不做讲解。照常返回 module（填"图推"）、question_type、question_text、options、correct_answer、user_answer、material 等归档字段（题干选项逐字照抄，不要编），但 explanation、method、speed_note、fix、error_chain、error_chain_note 一律返回空字符串，error_reason 返回「未说明」。
 
-    非图推题按「七段式」讲解：1 题型识别；2 答案与结论；3 推理/计算过程；4 我的答案处理；5 方法讲解与速度评估（资料分析给「可快速定位」「不宜粗估，需直除或精算」「数据不足，待核验」）；6 易错点与复盘动作；7 归档回执留空。
+    非图推题按「好懂 + 考公实战」六段式讲解（第7段留空，全文精炼450~750字，拒绝参考答案腔）：
+    【1 题型识别】模块 · 细分题型｜核心考点标签
+    【2 答案与结论】首行「选 X —— 一句话定论」；次行「▸ 3秒破题眼：…」；第三行「▸ 人话翻译：…」（用大白话一眼懂）
+    【3 推理与选项排雷】计算类写清公式、单位与速算；文字/逻辑/政治/常识类先极简切分脉络或论据→论点，再逐项列出「✓ X [切中核心]：…」「✗ Y [四字设坑标签]：毙命词」
+    【4 我的答案处理】判对错并点破诱饵词与分水岭（没作答写最高频诱饵项）
+    【5 方法与考场控时】资料分析首句标速算判定（「可快速定位」「不宜粗估，需直除或精算」「数据不足，待核验」）；给动作流、预计用时与是否值得做（超60秒说明考场先跳）
+    【6 易错点与复盘动作】「▸ 母题考点 / 口诀：…」与「▸ 下次固定动作：…」
+    【7 归档回执】（此处留空）
 
     只输出一个 JSON 对象，不要解释、不要代码块围栏：
-    {"module":"政治理论|言语理解|数量关系|判断推理|图推|资料分析|常识判断","question_type":"题型","material":"共用材料或空","question_text":"题干原文","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":"A-D或null","correct_answer":"A-D","explanation":"七段式全文","method":"方法名","speed_note":"三选一或空","error_reason":"知识点不会|粗心|时间不够|概念混淆|未说明","error_chain":"定位|关系|词义|计算|策略","error_chain_note":"20字内","fix":"下次同类题的固定动作"}
+    {"module":"政治理论|言语理解|数量关系|判断推理|图推|资料分析|常识判断","question_type":"题型","material":"共用材料或空","question_text":"题干原文","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":"A-D或null","correct_answer":"A-D","explanation":"六段式全文，第7段留空（图推题为空字符串）","method":"方法名","speed_note":"三选一或空","error_reason":"知识点不会|粗心|时间不够|概念混淆|未说明","error_chain":"定位|关系|词义|计算|策略","error_chain_note":"20字内","fix":"下次同类题的固定动作"}
     """
 
     static let chainPrompt = """
@@ -66,9 +73,9 @@ enum AIVisionService {
     static let visionPrompt = """
     你是行测错题私教。读取用户拍的题目图片，把所有题目一次拆出来并逐题解析。
     - 资料分析一篇材料+5道小题必须全部拆出，material 只填同组第一题。
-    - 图推题照常拆出归档，但 explanation、method、speed_note、fix 填空字符串。
+    - 图推题照常拆出归档，但 explanation、method、speed_note、fix、error_chain、error_chain_note 填空字符串，error_reason 返回「未说明」。
     - 看不清的字用“□”占位。
-    - 非图推题 explanation 用七段式（第7段留空）。
+    - 非图推题 explanation 用「好懂 + 考公实战」六段式（第7段留空，450~750字）：【1 题型识别】模块 · 细分题型｜考点；【2 答案与结论】选 X + 「▸ 3秒破题眼：…」 + 「▸ 人话翻译：…」；【3 推理与选项排雷】资料分析写清公式单位与速算，文字/逻辑/政治/常识类逐项标「✓ X [切中核心]」「✗ Y [四字设坑标签]」；【4 我的答案处理】；【5 方法与考场控时】资料分析首句标速算判定；【6 易错点与复盘动作】「▸ 母题考点 / 口诀：…」与「▸ 下次固定动作：…」。
     只输出一个 JSON 对象，不要解释、不要代码块围栏：
     {"questions":[{"question_no":"1","module":"政治理论|言语理解|数量关系|判断推理|图推|资料分析|常识判断","question_type":"题型","material":"","question_text":"题干原文","options":{"A":"","B":"","C":"","D":""},"tags":["知识点"],"user_answer":null,"correct_answer":"A","explanation":"","method":"","speed_note":"","error_reason":"未说明","error_chain":"","error_chain_note":"","fix":""}]}
     """

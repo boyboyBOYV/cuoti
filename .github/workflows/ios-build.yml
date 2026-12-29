@@ -13,7 +13,7 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - name: Checkout repository
@@ -27,7 +27,7 @@ jobs:
       - name: Install XcodeGen
         run: |
           set -e
-          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip -o /tmp/xcodegen.zip
           unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
           echo "/tmp/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
           /tmp/xcodegen/xcodegen/bin/xcodegen --version
@@ -93,20 +93,25 @@ jobs:
       - name: Package Payload into unsigned .ipa
         run: |
           set -e
+          APP_VERSION=$(awk -F'"' '/MARKETING_VERSION:/ {print $2; exit}' ios/project.yml)
+          if [ -z "$APP_VERSION" ]; then APP_VERSION="0.0.0"; fi
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          IPA_NAME="Cuoti-iOS-v${APP_VERSION}-unsigned.ipa"
+          echo "IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
           APP_PATH="ios/build/Build/Products/Release-iphoneos/Cuoti.app"
           test -d "$APP_PATH"
           echo "Embedded PlugIns:"
           ls -la "$APP_PATH/PlugIns" || true
           test -d "$APP_PATH/PlugIns/CuotiWidgetExtension.appex"
-          rm -rf Payload Cuoti-iOS-v2.0.0-unsigned.ipa
+          rm -rf Payload "$IPA_NAME"
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/Cuoti.app
-          zip -qry Cuoti-iOS-v2.0.0-unsigned.ipa Payload
-          ls -lh Cuoti-iOS-v2.0.0-unsigned.ipa
+          zip -qry "$IPA_NAME" Payload
+          ls -lh "$IPA_NAME"
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Cuoti-iOS-v2.0.0-unsigned
-          path: Cuoti-iOS-v2.0.0-unsigned.ipa
+          name: Cuoti-iOS-v${{ env.APP_VERSION }}-unsigned
+          path: ${{ env.IPA_NAME }}
           retention-days: 90

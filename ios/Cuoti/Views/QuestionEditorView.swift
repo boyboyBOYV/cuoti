@@ -234,7 +234,7 @@ struct QuestionEditorView: View {
             if !enriched.error_reason.isEmpty && enriched.error_reason != "未说明" { errorReason = enriched.error_reason }
             if !enriched.fix.isEmpty { fix = enriched.fix }
             if !enriched.tags.isEmpty { tagsText = enriched.tags.joined(separator: ", ") }
-            state.showToast("已生成七段式讲解")
+            state.showToast("已生成六段式讲解")
         } catch {
             state.showToast(error.localizedDescription, isError: true)
         }

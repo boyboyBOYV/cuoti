@@ -231,7 +231,7 @@
       const sidClean = String(id).trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
       if (sidClean) out.id = sidClean;
     }
-    ['interval_index', 'review_count', 'consecutive_correct', 'review_history', 'created'].forEach((k) => {
+    ['interval_index', 'review_count', 'consecutive_correct', 'review_history', 'created', 'fsrs', 'imgs', 'u'].forEach((k) => {
       if (q[k] !== undefined) out[k] = q[k];
     });
     // 题干和答案都空 → 视为无效，交给上层统计
@@ -354,6 +354,7 @@
     } else if (result === 'incorrect') {
       q.consecutive_correct = 0;
       q.interval_index = 0;
+      q.status = '待二刷';
     } else {
       throw new Error('result 只能是 correct 或 incorrect');
     }
@@ -517,8 +518,12 @@
   }
 
   function relativeLabel(dateStr, today) {
+    if (!dateStr) return '未排期';
     today = today || todayStr();
-    const d = (new Date(dateStr + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000;
+    const target = new Date(String(dateStr).slice(0, 10) + 'T00:00:00');
+    const base = new Date(String(today).slice(0, 10) + 'T00:00:00');
+    if (isNaN(target.getTime()) || isNaN(base.getTime())) return '未排期';
+    const d = Math.round((target - base) / 86400000);
     if (d < 0) return `逾期 ${Math.abs(d)} 天`;
     if (d === 0) return '今天';
     if (d === 1) return '明天';

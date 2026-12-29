@@ -9,6 +9,7 @@ final class LocalStore {
     private let baseDir: URL
     private let imagesDir: URL
     private let indexURL: URL
+    private let tombstonesURL: URL
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys]
@@ -22,6 +23,7 @@ final class LocalStore {
         baseDir = appSupport.appendingPathComponent("Cuoti", isDirectory: true)
         imagesDir = baseDir.appendingPathComponent("images", isDirectory: true)
         indexURL = baseDir.appendingPathComponent("index.json")
+        tombstonesURL = baseDir.appendingPathComponent("cloud-tombstones.json")
         try? fm.createDirectory(at: imagesDir, withIntermediateDirectories: true)
     }
 
@@ -39,6 +41,22 @@ final class LocalStore {
         try? fm.createDirectory(at: baseDir, withIntermediateDirectories: true)
         guard let data = try? encoder.encode(index) else { return }
         try? data.write(to: indexURL, options: .atomic)
+    }
+
+    // MARK: - Cloud Delete Tombstones
+
+    func loadTombstones() -> [String: Int64] {
+        guard let data = try? Data(contentsOf: tombstonesURL),
+              let map = try? decoder.decode([String: Int64].self, from: data) else {
+            return [:]
+        }
+        return map
+    }
+
+    func saveTombstones(_ map: [String: Int64]) {
+        try? fm.createDirectory(at: baseDir, withIntermediateDirectories: true)
+        guard let data = try? encoder.encode(map) else { return }
+        try? data.write(to: tombstonesURL, options: .atomic)
     }
 
     // MARK: - Image Persistence
@@ -117,6 +135,7 @@ final class LocalStore {
 
     func clearAllLocalData() {
         try? fm.removeItem(at: indexURL)
+        try? fm.removeItem(at: tombstonesURL)
         try? fm.removeItem(at: imagesDir)
         try? fm.createDirectory(at: imagesDir, withIntermediateDirectories: true)
     }
