@@ -72,7 +72,13 @@ struct PencilCanvasContainer: View {
                     resetToken: clearTrigger,
                     manualClearToken: manualClearTrigger,
                     undoToken: undoTrigger,
-                    redoToken: redoTrigger
+                    redoToken: redoTrigger,
+                    onEraseFinished: {
+                        if selectedTool == .eraser {
+                            selectedTool = .pen
+                            Haptics.selection()
+                        }
+                    }
                 )
             }
 
@@ -82,6 +88,9 @@ struct PencilCanvasContainer: View {
                 .padding(.bottom, 12)
         }
         .clipShape(RoundedRectangle(cornerRadius: transparentBackground ? 0 : 16, style: .continuous))
+        .onChange(of: clearTrigger) { _, _ in
+            selectedTool = .pen
+        }
     }
 
     private var floatingToolbar: some View {
@@ -230,18 +239,21 @@ private struct PKCanvasRepresentable: UIViewRepresentable {
     let manualClearToken: UUID
     let undoToken: UUID
     let redoToken: UUID
+    let onEraseFinished: () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             resetToken: resetToken,
             manualClearToken: manualClearToken,
             undoToken: undoToken,
-            redoToken: redoToken
+            redoToken: redoToken,
+            onEraseFinished: onEraseFinished
         )
     }
 
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PKCanvasView()
+        canvas.delegate = context.coordinator
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.tool = tool
@@ -254,6 +266,7 @@ private struct PKCanvasRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
+        context.coordinator.onEraseFinished = onEraseFinished
         canvas.tool = tool
         let desiredPolicy: PKCanvasViewDrawingPolicy = allowFingerDrawing ? .anyInput : .pencilOnly
         if canvas.drawingPolicy != desiredPolicy {
@@ -280,17 +293,45 @@ private struct PKCanvasRepresentable: UIViewRepresentable {
         }
     }
 
-    final class Coordinator {
+    final class Coordinator: NSObject, PKCanvasViewDelegate {
         var resetToken: UUID
         var manualClearToken: UUID
         var undoToken: UUID
         var redoToken: UUID
+        var onEraseFinished: () -> Void
+        private var erasedInCurrentStroke = false
 
-        init(resetToken: UUID, manualClearToken: UUID, undoToken: UUID, redoToken: UUID) {
+        init(
+            resetToken: UUID,
+            manualClearToken: UUID,
+            undoToken: UUID,
+            redoToken: UUID,
+            onEraseFinished: @escaping () -> Void
+        ) {
             self.resetToken = resetToken
             self.manualClearToken = manualClearToken
             self.undoToken = undoToken
             self.redoToken = redoToken
+            self.onEraseFinished = onEraseFinished
+        }
+
+        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+            erasedInCurrentStroke = false
+        }
+
+        func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+            if canvasView.tool is PKEraserTool {
+                erasedInCurrentStroke = true
+            }
+        }
+
+        func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+            if canvasView.tool is PKEraserTool && erasedInCurrentStroke {
+                erasedInCurrentStroke = false
+                DispatchQueue.main.async { [weak self] in
+                    self?.onEraseFinished()
+                }
+            }
         }
     }
 }

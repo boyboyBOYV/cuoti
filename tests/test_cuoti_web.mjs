@@ -87,7 +87,7 @@ function read(rel) {
 // 5. sw.js version & network-first JS/CSS rules
 {
   const sw = read('sw.js');
-  assert.match(sw, /const CACHE = 'cuoti-2026-12-29-v11'/);
+  assert.match(sw, /const CACHE = 'cuoti-2026-12-31-v12'/);
   assert.match(sw, /req\.destination === 'script' \|\| req\.destination === 'style'/);
   assert.match(sw, /fetch\(req\)\.then\(\(res\) =>/);
 }
@@ -107,8 +107,19 @@ function read(rel) {
 // 7. index.html version & swUpdateBar
 {
   const html = read('index.html');
-  assert.match(html, /id="appVer">v1\.2\.9</);
+  assert.match(html, /id="appVer">v1\.2\.10</);
   assert.match(html, /id="swUpdateBar"/);
 }
 
-console.log('ALL WEB TESTS PASSED (7/7)');
+// 8. app.js ink ergonomics: next question auto-switches to pen, eraser returns to pen after erasing
+{
+  const app = read('js/app.js');
+  assert.match(app, /function setInkActive\(on, initialTool\)/);
+  assert.match(app, /else renderReview\(\{ autoPen: true \}\);/);
+  assert.match(app, /switchSetSub\(set\.subPos \+ 1, \{ autoPen: true \}\)/);
+  assert.match(app, /switchSetSub\(session\.activeSet\.subPos \+ 1, \{ autoPen: true \}\)/);
+  assert.match(app, /if \(ink\.active && autoPen && !set\.submitted\) \{\s*inkSetTool\('pen'\);/);
+  assert.match(app, /const erased = !!ink\.gestureChanged;[\s\S]*?if \(erased\) inkSetTool\('pen'\);/);
+}
+
+console.log('ALL WEB TESTS PASSED (8/8)');

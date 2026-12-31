@@ -1034,16 +1034,17 @@
     return q && q.options ? Object.keys(q.options).filter((k) => q.options[k] != null && String(q.options[k]).trim()) : [];
   }
 
-  function renderReview() {
+  function renderReview(opts) {
+    const autoPen = !!(opts && opts.autoPen);
     const item = session.items[session.pos];
     if (!item) return finishSession();
     if (item.type === 'set') {
-      renderSetReview(item);
+      renderSetReview(item, { autoPen });
       return;
     }
     session.activeSet = null;
     const q = findQ(item.id);
-    if (!q) { session.pos += 1; return renderReview(); }
+    if (!q) { session.pos += 1; return renderReview({ autoPen }); }
     inReviewSession = true;
     state.currentId = q.id;
     session.answered = false;
@@ -1075,18 +1076,19 @@
     reviewTimerStart(target);
     loadQImage(q, '#reviewImg', IS_IOS);
     if (IS_IOS) setupInk();
-    if (IS_IOS) setInkActive(true);
+    if (IS_IOS) setInkActive(true, autoPen ? 'pen' : 'hand');
   }
 
-  function renderSetReview(item) {
+  function renderSetReview(item, opts) {
+    const autoPen = !!(opts && opts.autoPen);
     const qs = (item.ids || []).map(findQ).filter(Boolean);
     if (qs.length < 2) {
       if (qs.length === 1) {
         session.items[session.pos] = { type: 'single', id: qs[0].id };
-        renderReview();
+        renderReview({ autoPen });
       } else {
         session.pos += 1;
-        renderReview();
+        renderReview({ autoPen });
       }
       return;
     }
@@ -1140,7 +1142,7 @@
     if (material || hideMatWithImg) loadQImage(qs[0], '#reviewImg', IS_IOS);
     renderSetSub();
     if (IS_IOS) setupInk();
-    if (IS_IOS) setInkActive(true);
+    if (IS_IOS) setInkActive(true, autoPen ? 'pen' : 'hand');
   }
 
   function renderSetSub() {
@@ -1281,7 +1283,8 @@
     if (IS_IOS) inkSyncUI();
   }
 
-  function switchSetSub(nextPos) {
+  function switchSetSub(nextPos, opts) {
+    const autoPen = !!(opts && opts.autoPen);
     const set = session.activeSet;
     if (!set || nextPos < 0 || nextPos >= set.ids.length || nextPos === set.subPos) return;
     if (IS_IOS && ink.canvas) {
@@ -1302,6 +1305,9 @@
       ink.sel = null;
       ink.lasso = null;
       ink.drag = null;
+      if (ink.active && autoPen && !set.submitted) {
+        inkSetTool('pen');
+      }
     }
     renderSetSub();
     if (IS_IOS && ink.active) requestAnimationFrame(() => { inkResize(); inkRedraw(); inkSyncUI(); });
@@ -2023,8 +2029,12 @@
       ink.cur = null;
       inkSyncUI();
     } else if (ink.tool === 'eraser') {
-      ink.lastErase = null; ink.gestureBefore = null;
-      inkSyncUI();
+      const erased = !!ink.gestureChanged;
+      ink.lastErase = null;
+      ink.gestureBefore = null;
+      ink.gestureChanged = false;
+      if (erased) inkSetTool('pen');
+      else inkSyncUI();
     } else if (ink.tool === 'lasso') {
       if (ink.drag) {
         const d = ink.drag;
@@ -2197,7 +2207,7 @@
     toast(mode === 'stroke' ? '已切换为笔画橡皮擦' : '已切换为普通橡皮擦');
   }
 
-  function setInkActive(on) {
+  function setInkActive(on, initialTool) {
     if (!IS_IOS) return;
     const cv = ink.canvas;
     if (!cv) return;
@@ -2212,12 +2222,14 @@
       const cw = card ? card.getBoundingClientRect().width : sheet.getBoundingClientRect().width - 32;
       wrap.style.setProperty('--ink-col-w', Math.round(cw) + 'px');
       wrap.classList.add('ink-light', 'ink-full');
+      const tool = (initialTool === 'pen' || initialTool === 'eraser' || initialTool === 'lasso') ? initialTool : 'hand';
       ink.active = true;
-      ink.tool = 'hand';
+      ink.tool = tool;
       ink.pid = null; ink.cur = null; ink.lasso = null; ink.sel = null; ink.drag = null; ink.penDown = false;
       document.body.classList.add('ink-full-on');
       sheet.scrollTop = 0;
-      cv.classList.add('on', 'pass');
+      cv.classList.add('on');
+      cv.classList.toggle('pass', tool === 'hand');
       inkMountDock(true);
     } else {
       inkMountDock(false);
@@ -2333,14 +2345,14 @@
       if (ink.active) {
         const set = session.activeSet;
         if (set && !set.submitted) {
-          if (set.subPos < set.ids.length - 1) switchSetSub(set.subPos + 1);
+          if (set.subPos < set.ids.length - 1) switchSetSub(set.subPos + 1, { autoPen: true });
           else submitSetReview();
           return;
         }
         nextQuestion();
         return;
       }
-      setInkActive(true);
+      setInkActive(true, 'pen');
     });
     const exitBtn = $('#btnInkExit');
     if (exitBtn) exitBtn.addEventListener('click', () => setInkActive(false));
@@ -2466,7 +2478,7 @@
     session.activeSet = null;
     session.pos += 1;
     if (session.pos >= session.items.length) finishSession();
-    else renderReview();
+    else renderReview({ autoPen: true });
   }
 
   function fmtDur(ms) {
@@ -5940,7 +5952,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
       }
       if (e.target.id === 'btnSetNext') {
         if (ink.active && ink.tool !== 'hand') return;
-        if (session.activeSet) switchSetSub(session.activeSet.subPos + 1);
+        if (session.activeSet) switchSetSub(session.activeSet.subPos + 1, { autoPen: true });
         return;
       }
       if (e.target.id === 'btnSubmitSet') {
