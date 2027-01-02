@@ -124,6 +124,7 @@
     reviewTimerReset();
     inkCleanup();
     revokeSheetImgUrls();
+    resetViewportZoom(false);
     inReviewSession = false;
     session.activeSet = null;
     $('#sheetWrap').classList.remove('on');
@@ -1035,6 +1036,7 @@
   }
 
   function renderReview(opts) {
+    resetViewportZoom(false);
     const autoPen = !!(opts && opts.autoPen);
     const item = session.items[session.pos];
     if (!item) return finishSession();
@@ -1284,6 +1286,7 @@
   }
 
   function switchSetSub(nextPos, opts) {
+    resetViewportZoom(false);
     const autoPen = !!(opts && opts.autoPen);
     const set = session.activeSet;
     if (!set || nextPos < 0 || nextPos >= set.ids.length || nextPos === set.subPos) return;
@@ -1504,6 +1507,142 @@
   const IS_IOS = (/iPad|iPhone|iPod/.test(navigator.userAgent)
     || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
     && !/Windows/i.test(navigator.userAgent);
+  const VIEWPORT_LOCK_CONTENT = 'width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover';
+  const zoomGuard = { lastResetAt: 0, autoAttempts: 0, showTimer: null, resetTimer: null, resetArmedAt: 0, bound: false };
+  function isViewportZoomed() {
+    const vv = window.visualViewport;
+    return !!(vv && vv.scale > 1.02);
+  }
+  function countDirectTouches(touchList) {
+    if (!touchList) return 0;
+    let n = 0;
+    for (let i = 0; i < touchList.length; i++) {
+      if (touchList[i] && touchList[i].touchType !== 'stylus') n += 1;
+    }
+    return n;
+  }
+  function touchListHasStylus(touchList) {
+    if (!touchList) return false;
+    for (let i = 0; i < touchList.length; i++) {
+      if (touchList[i] && touchList[i].touchType === 'stylus') return true;
+    }
+    return false;
+  }
+  function syncZoomResetBtn() {
+    const btn = $('#zoomResetBtn');
+    if (!btn) return;
+    if (!isViewportZoomed()) {
+      if (zoomGuard.showTimer) { clearTimeout(zoomGuard.showTimer); zoomGuard.showTimer = null; }
+      btn.hidden = true;
+      zoomGuard.autoAttempts = 0;
+      zoomGuard.resetArmedAt = 0;
+      return;
+    }
+    const vv = window.visualViewport;
+    const inv = 1 / vv.scale;
+    const cx = vv.offsetLeft + vv.width / 2;
+    const cy = vv.offsetTop + vv.height - 20 * inv;
+    btn.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0) scale(${inv.toFixed(4)}) translate(-50%, -100%)`;
+    if (btn.hidden && !zoomGuard.showTimer) {
+      zoomGuard.showTimer = setTimeout(() => {
+        zoomGuard.showTimer = null;
+        if (isViewportZoomed()) syncZoomResetBtnShow();
+      }, 350);
+    }
+  }
+  function syncZoomResetBtnShow() {
+    const btn = $('#zoomResetBtn');
+    const vv = window.visualViewport;
+    if (!btn || !vv || !isViewportZoomed()) return;
+    const inv = 1 / vv.scale;
+    const cx = vv.offsetLeft + vv.width / 2;
+    const cy = vv.offsetTop + vv.height - 20 * inv;
+    btn.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0) scale(${inv.toFixed(4)}) translate(-50%, -100%)`;
+    btn.hidden = false;
+  }
+  function resetViewportZoom(force) {
+    if (!IS_IOS) return;
+    if (!force && !isViewportZoomed()) return;
+    const now = Date.now();
+    if (!force) {
+      if (zoomGuard.autoAttempts >= 2 || now - zoomGuard.lastResetAt < 500) return;
+      zoomGuard.autoAttempts += 1;
+    }
+    zoomGuard.lastResetAt = now;
+    const meta = document.querySelector('meta[name="viewport"]');
+    if (meta) {
+      meta.setAttribute('content', 'width=device-width, initial-scale=1.0001, maximum-scale=1.0001, minimum-scale=1, user-scalable=no, viewport-fit=cover');
+      requestAnimationFrame(() => {
+        meta.setAttribute('content', VIEWPORT_LOCK_CONTENT);
+        if (ink.active) {
+          try { window.scrollTo(0, 0); } catch (err) { /* ignore */ }
+          inkResize();
+          inkRedraw();
+        }
+        syncZoomResetBtn();
+      });
+    } else if (ink.active) {
+      try { window.scrollTo(0, 0); } catch (err) { /* ignore */ }
+      requestAnimationFrame(() => { inkResize(); inkRedraw(); syncZoomResetBtn(); });
+    }
+  }
+  function wireIosZoomGuard() {
+    if (!IS_IOS || zoomGuard.bound) return;
+    zoomGuard.bound = true;
+    const onGesture = (e) => {
+      if (isViewportZoomed() && typeof e.scale === 'number' && e.scale < 1) return;
+      e.preventDefault();
+      ink.touch = null;
+      ink.touchIds.clear();
+      inkStopMomentum();
+    };
+    document.addEventListener('gesturestart', onGesture, { passive: false });
+    document.addEventListener('gesturechange', onGesture, { passive: false });
+    document.addEventListener('gestureend', onGesture, { passive: false });
+    document.addEventListener('touchstart', (e) => {
+      if (!isViewportZoomed() && countDirectTouches(e.touches) >= 2 && !touchListHasStylus(e.changedTouches)) {
+        e.preventDefault();
+      }
+    }, { passive: false });
+    document.addEventListener('touchmove', (e) => {
+      const multi = countDirectTouches(e.touches) >= 2;
+      const pinch = typeof e.scale === 'number' && Math.abs(e.scale - 1) > 0.001;
+      if (!multi && !pinch) return;
+      if (isViewportZoomed() && typeof e.scale === 'number' && e.scale < 1) return;
+      e.preventDefault();
+    }, { passive: false });
+    if (window.visualViewport) {
+      const onVv = () => {
+        syncZoomResetBtn();
+        if (!isViewportZoomed()) return;
+        if (zoomGuard.resetTimer) clearTimeout(zoomGuard.resetTimer);
+        zoomGuard.resetTimer = setTimeout(() => {
+          zoomGuard.resetTimer = null;
+          if (isViewportZoomed()) resetViewportZoom(false);
+        }, 120);
+      };
+      window.visualViewport.addEventListener('resize', onVv);
+      window.visualViewport.addEventListener('scroll', onVv);
+    }
+    document.addEventListener('focusout', () => {
+      if (isViewportZoomed()) setTimeout(() => resetViewportZoom(false), 80);
+    });
+    const resetBtn = $('#zoomResetBtn');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        const now = Date.now();
+        if (zoomGuard.resetArmedAt && (now - zoomGuard.resetArmedAt) < 5000 && isViewportZoomed()) {
+          location.reload();
+          return;
+        }
+        zoomGuard.resetArmedAt = now;
+        inkResetInputState();
+        if (ink.active && ink.tool !== 'hand') inkSetTool('hand');
+        resetViewportZoom(true);
+        toast('已尝试还原；如仍放大可双指缩小或再点一次刷新');
+      });
+    }
+  }
   const INK_COLORS = ['#17253E', '#215CE8', '#DC3C4A'];
   const INK_SIZES = [2.2, 3.4, 5.0];
   const INK_ERASERS = [14, 26, 42];
@@ -1555,9 +1694,17 @@
     canvas: null, ctx: null, active: false, tool: 'hand', pid: null, sawPen: false, penDown: false, lastPenAt: 0,
     strokes: [], cur: null, lasso: null, sel: null, drag: null,
     undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
-    touch: null, momentumRaf: 0, hintText: '', hintTimer: null,
-    w: 0, h: 0, dpr: 1, ox: 0, oy: 0, ro: null, bound: false, onResize: null
+    touch: null, touchIds: new Set(), momentumRaf: 0, hintText: '', hintTimer: null,
+    w: 0, h: 0, dpr: 1, ox: 0, oy: 0, ro: null, bound: false, onResize: null, onBlur: null, onVis: null
   };
+  function inkResetInputState() {
+    inkStopMomentum();
+    ink.touch = null;
+    ink.touchIds.clear();
+    ink.pid = null;
+    ink.cur = null;
+    ink.penDown = false;
+  }
 
   function inkCloseEraserMenu() {
     const m = $('#inkEraserMenu');
@@ -1583,6 +1730,9 @@
     inkStopMomentum();
     if (ink.ro) { try { ink.ro.disconnect(); } catch (e) { /* ignore */ } ink.ro = null; }
     if (ink.onResize) { window.removeEventListener('resize', ink.onResize); ink.onResize = null; }
+    if (ink.onBlur) { window.removeEventListener('blur', ink.onBlur); ink.onBlur = null; }
+    if (ink.onVis) { document.removeEventListener('visibilitychange', ink.onVis); ink.onVis = null; }
+    ink.touchIds.clear();
     const wrap = $('#sheetWrap');
     if (wrap) { wrap.classList.remove('ink-full', 'ink-light'); wrap.style.removeProperty('--ink-col-w'); }
     document.body.classList.remove('ink-full-on');
@@ -1879,16 +2029,35 @@
     if (!ink.active || !ink.canvas) return;
     if (e.pointerType === 'touch') {
       /* 手指只负责滑纸：笔工具下由脚本滚动，不写字、不点选项 */
-      if (ink.touch) return;
       e.preventDefault();
+      ink.touchIds.add(e.pointerId);
+      const now = performance.now();
+      if (ink.penDown && (now - ink.lastPenAt) > 1200) {
+        ink.penDown = false;
+        ink.pid = null;
+      }
+      if (ink.penDown || ink.touchIds.size > 1) {
+        ink.touch = null;
+        inkStopMomentum();
+        return;
+      }
+      if (ink.touch && (now - ink.touch.lastT) <= 800) return;
       inkStopMomentum();
-      ink.touch = { id: e.pointerId, lastY: e.clientY, lastT: performance.now(), vy: 0, moved: false };
+      ink.touch = { id: e.pointerId, lastY: e.clientY, lastT: now, vy: 0, moved: false };
       try { ink.canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       return;
     }
     if (ink.tool === 'hand') return;
+    const now = performance.now();
+    if (ink.pid !== null && e.pointerId !== ink.pid && (now - ink.lastPenAt) > 1200) {
+      ink.pid = null;
+      ink.cur = null;
+      ink.penDown = false;
+    }
     if (ink.pid !== null) return;
-    if (e.pointerType === 'pen') { ink.sawPen = true; ink.penDown = true; ink.lastPenAt = performance.now(); }
+    ink.touch = null;
+    inkStopMomentum();
+    if (e.pointerType === 'pen') { ink.sawPen = true; ink.penDown = true; ink.lastPenAt = now; }
     e.preventDefault();
     ink.pid = e.pointerId;
     try { ink.canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -1919,9 +2088,10 @@
   function inkMove(e) {
     if (!ink.active || !ink.canvas) return;
     if (e.pointerType === 'touch') {
+      e.preventDefault();
+      if (ink.touchIds.size > 1 || ink.penDown) return;
       const t = ink.touch;
       if (!t || e.pointerId !== t.id) return;
-      e.preventDefault();
       const now = performance.now();
       const dy = t.lastY - e.clientY;
       const dt = Math.max(4, now - t.lastT);
@@ -2013,6 +2183,7 @@
   function inkUp(e) {
     if (!ink.canvas) return;
     if (e.pointerType === 'touch') {
+      ink.touchIds.delete(e.pointerId);
       const t = ink.touch;
       if (!t || e.pointerId !== t.id) return;
       ink.touch = null;
@@ -2076,6 +2247,7 @@
   function inkDiscardDraft() {
     inkStopMomentum();
     ink.touch = null;
+    ink.touchIds.clear();
     ink.pid = null; ink.cur = null;
     ink.lasso = null; ink.sel = null; ink.drag = null;
     ink.penDown = false; ink.gestureBefore = null; ink.gestureChanged = false; ink.lastErase = null;
@@ -2209,6 +2381,7 @@
 
   function setInkActive(on, initialTool) {
     if (!IS_IOS) return;
+    resetViewportZoom(false);
     const cv = ink.canvas;
     if (!cv) return;
     const wrap = $('#sheetWrap'), sheet = $('#sheet');
@@ -2216,6 +2389,7 @@
     inkCloseEraserMenu();
     inkStopMomentum();
     ink.touch = null;
+    ink.touchIds.clear();
     if (on) {
       inkApplyPaper();
       const card = $('#sheetBody .card');
@@ -2333,7 +2507,7 @@
     ink.gestureBefore = null; ink.gestureChanged = false; ink.lastErase = null;
     ink.w = 0; ink.h = 0; ink.dpr = 1; ink.ox = 0; ink.oy = 0;
     ink.sawPen = false; ink.penDown = false; ink.lastPenAt = 0;
-    ink.touch = null; ink.momentumRaf = 0; ink.hintText = ''; ink.hintTimer = null;
+    ink.touch = null; ink.touchIds.clear(); ink.momentumRaf = 0; ink.hintText = ''; ink.hintTimer = null;
     const wrap = $('#sheetWrap');
     if (wrap) { wrap.classList.remove('ink-light', 'ink-full'); wrap.style.removeProperty('--ink-col-w'); }
     inkApplyPaper();
@@ -2360,10 +2534,26 @@
     cv.addEventListener('pointermove', inkMove);
     cv.addEventListener('pointerup', inkUp);
     cv.addEventListener('pointercancel', inkUp);
+    const clearStuckTouch = (e) => {
+      if (countDirectTouches(e.touches) === 0) {
+        ink.touch = null;
+        ink.touchIds.clear();
+      }
+    };
+    cv.addEventListener('touchend', clearStuckTouch);
+    cv.addEventListener('touchcancel', clearStuckTouch);
     cv.addEventListener('lostpointercapture', (e) => {
+      ink.touchIds.delete(e.pointerId);
       if (ink.touch && e.pointerId === ink.touch.id) ink.touch = null;
+      if (ink.pid === e.pointerId) { ink.pid = null; ink.cur = null; ink.penDown = false; }
     });
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    if (ink.onBlur) window.removeEventListener('blur', ink.onBlur);
+    if (ink.onVis) document.removeEventListener('visibilitychange', ink.onVis);
+    ink.onBlur = () => inkResetInputState();
+    ink.onVis = () => { if (document.hidden) inkResetInputState(); };
+    window.addEventListener('blur', ink.onBlur);
+    document.addEventListener('visibilitychange', ink.onVis);
     ink.onResize = () => { if (ink.canvas !== cv) return; if (ink.active) { const wrap = $('#sheetWrap'); if (wrap) wrap.style.setProperty('--ink-col-w', inkTargetColW() + 'px'); } inkResize(); };
     window.addEventListener('resize', ink.onResize);
     inkSyncUI();
@@ -6239,6 +6429,7 @@ question_text 必填：题干和材料原文要完整照抄，不要写「见题
     $('#vbExit').addEventListener('click', visionExit);
     wireCrop();
     wireListGestures();
+    wireIosZoomGuard();
     $('#toast').addEventListener('click', (e) => {
       if (!e.target.closest('#toastAct')) return;
       const fn = toastAct;

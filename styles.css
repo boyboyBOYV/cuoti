@@ -48,7 +48,7 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; padding: 0; }
+html, body { margin: 0; padding: 0; touch-action: manipulation; }
 body {
   background: var(--bg);
   color: var(--text);
@@ -416,6 +416,7 @@ a { color: var(--blue); text-decoration: none; }
   border-radius: 0;
   padding: 0 16px calc(30px + env(safe-area-inset-bottom));
   overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  touch-action: pan-y;
   background-color: #fff;
   background-image: radial-gradient(circle, rgba(122, 142, 174, .30) 1px, transparent 1.2px);
   background-size: 22px 22px;
@@ -432,6 +433,7 @@ a { color: var(--blue); text-decoration: none; }
   position: sticky; top: 0; z-index: 9;
   margin: 0 -16px 14px; padding: calc(6px + env(safe-area-inset-top)) 16px 6px;
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 10px; align-items: center;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none;
   background: rgba(255, 255, 255, .86);
   -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
   border-bottom: .5px solid rgba(60, 60, 67, .12);
@@ -1164,3 +1166,22 @@ body.cropping .app, body.cropping .tabbar { touch-action: none; }
 .manual-wrap > summary.manual-sum::after { content: '展开'; font-size: 12px; font-weight: 500; color: var(--blue); }
 .manual-wrap[open] > summary.manual-sum::after { content: '收起'; color: var(--muted); }
 .manual-body { display: block; }
+
+/* ===== iOS 防误放大 & 兜底复位按钮 ===== */
+@supports (-webkit-touch-callout: none) {
+  .list-search, .list-sort, #fMaterial { font-size: 16px; }
+}
+.zoom-reset-btn {
+  position: fixed; left: 0; top: 0; z-index: 95;
+  transform-origin: 0 0;
+  border: 0; border-radius: 999px;
+  padding: 10px 18px;
+  background: var(--blue); color: #FFFFFF;
+  font-size: 14px; font-weight: 600; line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 122, 255, .36), 0 2px 8px rgba(0, 0, 0, .18);
+  touch-action: manipulation; -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.zoom-reset-btn[hidden] { display: none; }
+.zoom-reset-btn:active { opacity: .88; }

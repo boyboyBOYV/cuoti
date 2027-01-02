@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>错题本</title>
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -301,7 +301,7 @@
       <div class="h2"><span>关于</span></div>
       <div class="card tight">
         <div class="kv">
-          <div class="k">版本</div><div id="appVer">v1.2.10</div>
+          <div class="k">版本</div><div id="appVer">v1.2.11</div>
           <div class="k">数据位置</div><div>本机 IndexedDB；连上空间码后实时同步到云端（Supabase），Gist 仅作整库备份</div>
           <div class="k">复盘间隔</div><div>D+1 → 3 → 7 → 14 → 30 天</div>
           <div class="k">掌握规则</div><div>连续两次答对＝已掌握；答错回 D+1</div>
@@ -399,6 +399,7 @@
   <button type="button" class="toast-act" id="swUpdateReload">立即刷新</button>
   <button type="button" class="sw-update-x" id="swUpdateDismiss" aria-label="忽略">✕</button>
 </div>
+<button type="button" class="zoom-reset-btn" id="zoomResetBtn" hidden>恢复 100%</button>
 <div id="printDoc" class="print-doc" aria-hidden="true"></div>
 <input type="file" id="fileCam" accept="image/*" capture="environment" style="display:none">
 <input type="file" id="fileAlbum" accept="image/*" multiple style="display:none">

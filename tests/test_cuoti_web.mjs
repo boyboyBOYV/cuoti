@@ -87,7 +87,7 @@ function read(rel) {
 // 5. sw.js version & network-first JS/CSS rules
 {
   const sw = read('sw.js');
-  assert.match(sw, /const CACHE = 'cuoti-2026-12-31-v12'/);
+  assert.match(sw, /const CACHE = 'cuoti-2027-01-02-v13'/);
   assert.match(sw, /req\.destination === 'script' \|\| req\.destination === 'style'/);
   assert.match(sw, /fetch\(req\)\.then\(\(res\) =>/);
 }
@@ -107,7 +107,7 @@ function read(rel) {
 // 7. index.html version & swUpdateBar
 {
   const html = read('index.html');
-  assert.match(html, /id="appVer">v1\.2\.10</);
+  assert.match(html, /id="appVer">v1\.2\.11</);
   assert.match(html, /id="swUpdateBar"/);
 }
 
@@ -122,4 +122,26 @@ function read(rel) {
   assert.match(app, /const erased = !!ink\.gestureChanged;[\s\S]*?if \(erased\) inkSetTool\('pen'\);/);
 }
 
-console.log('ALL WEB TESTS PASSED (8/8)');
+// 9. iOS viewport zoom guard & ink touch state machine hardening
+{
+  const html = read('index.html');
+  const css = read('styles.css');
+  const app = read('js/app.js');
+  assert.match(html, /maximum-scale=1,\s*minimum-scale=1,\s*user-scalable=no/);
+  assert.match(html, /id="zoomResetBtn"/);
+  assert.match(css, /touch-action:\s*manipulation/);
+  assert.match(css, /touch-action:\s*pan-y/);
+  assert.match(css, /\.zoom-reset-btn/);
+  assert.match(css, /@supports \(-webkit-touch-callout: none\)/);
+  assert.match(app, /function wireIosZoomGuard\(/);
+  assert.match(app, /gesturestart/);
+  assert.match(app, /function resetViewportZoom\(/);
+  assert.match(app, /function syncZoomResetBtn\(/);
+  assert.match(app, /touchIds/);
+  assert.match(app, /function countDirectTouches\(/);
+  assert.match(app, /cv\.addEventListener\('touchend'/);
+  assert.match(app, /ink\.onBlur/);
+  assert.match(app, /ink\.onVis/);
+}
+
+console.log('ALL WEB TESTS PASSED (9/9)');
