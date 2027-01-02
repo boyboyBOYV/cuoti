@@ -1646,7 +1646,7 @@
   const INK_COLORS = ['#17253E', '#215CE8', '#DC3C4A'];
   const INK_SIZES = [2.2, 3.4, 5.0];
   const INK_ERASERS = [14, 26, 42];
-  const INK_TIPS = { hand: '单指滑动浏览，轻点选项作答', pen: '', eraser: '在笔迹上滑动擦除', lasso: '圈出要删除的笔迹' };
+  const INK_TIPS = { hand: '手指浏览作答，落笔自动写字', pen: '', eraser: '在笔迹上滑动擦除', lasso: '圈出要删除的笔迹' };
   const INK_SVG = {
     pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l4.2-1.1L20 7.1a2.1 2.1 0 0 0-3-3L4.1 16.8 3 21Z"/><path d="M14.5 5.5l4 4"/></svg>',
     next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg>'
@@ -1695,7 +1695,8 @@
     strokes: [], cur: null, lasso: null, sel: null, drag: null,
     undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
     touch: null, touchIds: new Set(), momentumRaf: 0, hintText: '', hintTimer: null,
-    w: 0, h: 0, dpr: 1, ox: 0, oy: 0, ro: null, bound: false, onResize: null, onBlur: null, onVis: null
+    w: 0, h: 0, dpr: 1, ox: 0, oy: 0, ro: null, bound: false, onResize: null, onBlur: null, onVis: null,
+    onSheetTouchStart: null, onSheetPointerDown: null, onWinMove: null, onWinUp: null, onWinCancel: null
   };
   function inkResetInputState() {
     inkStopMomentum();
@@ -1704,6 +1705,21 @@
     ink.pid = null;
     ink.cur = null;
     ink.penDown = false;
+  }
+  function inkIsUiControl(target) {
+    return !!(target && target.closest && target.closest('.sheet-head, #inkDock, #inkEraserMenu, #inkSelBar, #zoomResetBtn'));
+  }
+  function inkTapPassThrough(clientX, clientY) {
+    const cv = ink.canvas;
+    if (cv) cv.classList.add('pass');
+    const el = document.elementFromPoint(clientX, clientY);
+    if (!el || inkIsUiControl(el)) return;
+    const hit = el.closest('button, a, summary, input, select, textarea, label, [data-pick], [data-set-sub], [data-self], [data-set-self], [data-fsrs-rate], .qimg-toggle');
+    if (!hit || hit.disabled) return;
+    if (hit.matches('input, select, textarea')) {
+      try { hit.focus(); } catch (err) { /* ignore */ }
+    }
+    try { hit.click(); } catch (err) { /* ignore */ }
   }
 
   function inkCloseEraserMenu() {
@@ -1732,6 +1748,12 @@
     if (ink.onResize) { window.removeEventListener('resize', ink.onResize); ink.onResize = null; }
     if (ink.onBlur) { window.removeEventListener('blur', ink.onBlur); ink.onBlur = null; }
     if (ink.onVis) { document.removeEventListener('visibilitychange', ink.onVis); ink.onVis = null; }
+    const sheetEl = $('#sheet');
+    if (sheetEl && ink.onSheetTouchStart) { sheetEl.removeEventListener('touchstart', ink.onSheetTouchStart, true); ink.onSheetTouchStart = null; }
+    if (sheetEl && ink.onSheetPointerDown) { sheetEl.removeEventListener('pointerdown', ink.onSheetPointerDown, true); ink.onSheetPointerDown = null; }
+    if (ink.onWinMove) { window.removeEventListener('pointermove', ink.onWinMove); ink.onWinMove = null; }
+    if (ink.onWinUp) { window.removeEventListener('pointerup', ink.onWinUp); ink.onWinUp = null; }
+    if (ink.onWinCancel) { window.removeEventListener('pointercancel', ink.onWinCancel); ink.onWinCancel = null; }
     ink.touchIds.clear();
     const wrap = $('#sheetWrap');
     if (wrap) { wrap.classList.remove('ink-full', 'ink-light'); wrap.style.removeProperty('--ink-col-w'); }
@@ -2043,7 +2065,21 @@
       }
       if (ink.touch && (now - ink.touch.lastT) <= 800) return;
       inkStopMomentum();
-      ink.touch = { id: e.pointerId, lastY: e.clientY, lastT: now, vy: 0, moved: false };
+      const isPalm = (e.width > 60 || e.height > 60);
+      const recentPen = ink.sawPen && (now - ink.lastPenAt) < 180;
+      ink.touch = {
+        id: e.pointerId,
+        x0: e.clientX,
+        y0: e.clientY,
+        lastY: e.clientY,
+        startT: now,
+        lastT: now,
+        vy: 0,
+        moved: false,
+        maxDist: 0,
+        palmLike: isPalm || recentPen,
+        switchedHand: false
+      };
       try { ink.canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       return;
     }
@@ -2088,11 +2124,22 @@
   function inkMove(e) {
     if (!ink.active || !ink.canvas) return;
     if (e.pointerType === 'touch') {
+      const t = ink.touch;
+      if (!t || e.pointerId !== t.id) {
+        if (ink.tool !== 'hand' && e.target === ink.canvas) e.preventDefault();
+        return;
+      }
       e.preventDefault();
       if (ink.touchIds.size > 1 || ink.penDown) return;
-      const t = ink.touch;
-      if (!t || e.pointerId !== t.id) return;
       const now = performance.now();
+      t.maxDist = Math.max(t.maxDist, Math.hypot(e.clientX - t.x0, e.clientY - t.y0));
+      if (!t.palmLike && !t.switchedHand && Math.abs(e.clientY - t.y0) >= 12) {
+        t.switchedHand = true;
+        ink.tool = 'hand';
+        ink.sel = null; ink.lasso = null; ink.drag = null;
+        inkRedraw();
+        inkSyncUI({ silent: true });
+      }
       const dy = t.lastY - e.clientY;
       const dt = Math.max(4, now - t.lastT);
       if (dy) {
@@ -2188,8 +2235,26 @@
       if (!t || e.pointerId !== t.id) return;
       ink.touch = null;
       try { ink.canvas.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      const idle = performance.now() - t.lastT;
-      if (e.type !== 'pointercancel' && t.moved && Math.abs(t.vy) > 90 && idle < 90) inkStartMomentum(t.vy);
+      if (e.type === 'pointercancel') {
+        if (ink.canvas) ink.canvas.classList.toggle('pass', ink.active && ink.tool === 'hand');
+        return;
+      }
+      const now = performance.now();
+      const dur = now - t.startT;
+      const isCleanTap = !t.palmLike && !t.moved && t.maxDist < 10 && dur < 450 && !ink.penDown && ink.touchIds.size === 0;
+      if (isCleanTap) {
+        inkSetTool('hand', { silent: true });
+        inkTapPassThrough(e.clientX, e.clientY);
+        return;
+      }
+      if (t.switchedHand && ink.canvas) {
+        ink.canvas.classList.toggle('pass', ink.active && ink.tool === 'hand');
+      }
+      if (!t.palmLike && t.moved && !ink.penDown && ink.tool !== 'hand') {
+        inkSetTool('hand', { silent: true });
+      }
+      const idle = now - t.lastT;
+      if (t.moved && Math.abs(t.vy) > 90 && idle < 90) inkStartMomentum(t.vy);
       return;
     }
     if (e.pointerId !== ink.pid) return;
@@ -2260,7 +2325,7 @@
     inkSyncUI();
   }
 
-  function inkSetTool(t) {
+  function inkSetTool(t, opts) {
     if (!ink.canvas) return;
     ink.tool = t;
     ink.pid = null; ink.cur = null;
@@ -2269,10 +2334,10 @@
     const cv = ink.canvas;
     cv.classList.toggle('on', ink.active);
     cv.classList.toggle('pass', ink.active && t === 'hand');
-    inkRedraw(); inkSyncUI();
+    inkRedraw(); inkSyncUI(opts);
   }
 
-  function inkSyncUI() {
+  function inkSyncUI(opts) {
     const dock = $('#inkDock');
     if (!dock) return;
     dock.hidden = !ink.active;
@@ -2348,7 +2413,7 @@
       if (ink.hintText !== text) {
         ink.hintText = text;
         if (ink.hintTimer) { clearTimeout(ink.hintTimer); ink.hintTimer = null; }
-        if (text) {
+        if (text && !(opts && opts.silent)) {
           hint.textContent = text;
           hint.hidden = false;
           hint.classList.remove('show');
@@ -2531,9 +2596,35 @@
     const exitBtn = $('#btnInkExit');
     if (exitBtn) exitBtn.addEventListener('click', () => setInkActive(false));
     cv.addEventListener('pointerdown', inkDown);
-    cv.addEventListener('pointermove', inkMove);
-    cv.addEventListener('pointerup', inkUp);
-    cv.addEventListener('pointercancel', inkUp);
+    const sheet = $('#sheet');
+    if (sheet && ink.onSheetTouchStart) sheet.removeEventListener('touchstart', ink.onSheetTouchStart, true);
+    if (sheet && ink.onSheetPointerDown) sheet.removeEventListener('pointerdown', ink.onSheetPointerDown, true);
+    if (ink.onWinMove) window.removeEventListener('pointermove', ink.onWinMove);
+    if (ink.onWinUp) window.removeEventListener('pointerup', ink.onWinUp);
+    if (ink.onWinCancel) window.removeEventListener('pointercancel', ink.onWinCancel);
+    ink.onSheetTouchStart = (e) => {
+      if (!ink.active || !ink.canvas || inkIsUiControl(e.target)) return;
+      if (touchListHasStylus(e.changedTouches)) e.preventDefault();
+    };
+    ink.onSheetPointerDown = (e) => {
+      if (!ink.active || !ink.canvas || e.pointerType !== 'pen' || inkIsUiControl(e.target)) return;
+      if (ink.tool === 'hand') inkSetTool('pen', { silent: true });
+      if (e.target !== cv) {
+        e.preventDefault();
+        e.stopPropagation();
+        inkDown(e);
+      }
+    };
+    ink.onWinMove = inkMove;
+    ink.onWinUp = inkUp;
+    ink.onWinCancel = inkUp;
+    if (sheet) {
+      sheet.addEventListener('touchstart', ink.onSheetTouchStart, { capture: true, passive: false });
+      sheet.addEventListener('pointerdown', ink.onSheetPointerDown, { capture: true });
+    }
+    window.addEventListener('pointermove', ink.onWinMove, { passive: false });
+    window.addEventListener('pointerup', ink.onWinUp);
+    window.addEventListener('pointercancel', ink.onWinCancel);
     const clearStuckTouch = (e) => {
       if (countDirectTouches(e.touches) === 0) {
         ink.touch = null;

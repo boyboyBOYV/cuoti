@@ -87,7 +87,7 @@ function read(rel) {
 // 5. sw.js version & network-first JS/CSS rules
 {
   const sw = read('sw.js');
-  assert.match(sw, /const CACHE = 'cuoti-2027-01-02-v13'/);
+  assert.match(sw, /const CACHE = 'cuoti-2027-01-02-v14'/);
   assert.match(sw, /req\.destination === 'script' \|\| req\.destination === 'style'/);
   assert.match(sw, /fetch\(req\)\.then\(\(res\) =>/);
 }
@@ -107,7 +107,7 @@ function read(rel) {
 // 7. index.html version & swUpdateBar
 {
   const html = read('index.html');
-  assert.match(html, /id="appVer">v1\.2\.11</);
+  assert.match(html, /id="appVer">v1\.2\.12</);
   assert.match(html, /id="swUpdateBar"/);
 }
 
@@ -144,4 +144,27 @@ function read(rel) {
   assert.match(app, /ink\.onVis/);
 }
 
-console.log('ALL WEB TESTS PASSED (9/9)');
+// 10. iOS Apple Pencil vs finger auto-switch & listener cleanup
+{
+  const app = read('js/app.js');
+  assert.match(app, /function inkIsUiControl\(/);
+  assert.match(app, /function inkTapPassThrough\(/);
+  assert.match(app, /ink\.onSheetTouchStart =/);
+  assert.match(app, /ink\.onSheetPointerDown =/);
+  assert.match(app, /ink\.onWinMove = inkMove;/);
+  assert.match(app, /ink\.onWinUp = inkUp;/);
+  assert.match(app, /ink\.onWinCancel = inkUp;/);
+  assert.match(app, /const isCleanTap =/);
+  assert.match(app, /inkSetTool\('pen', \{ silent: true \}\)/);
+  assert.match(app, /inkSetTool\('hand', \{ silent: true \}\)/);
+  assert.match(app, /sheetEl\.removeEventListener\('touchstart', ink\.onSheetTouchStart, true\)/);
+  assert.match(app, /sheetEl\.removeEventListener\('pointerdown', ink\.onSheetPointerDown, true\)/);
+  assert.match(app, /window\.removeEventListener\('pointermove', ink\.onWinMove\)/);
+  assert.match(app, /window\.removeEventListener\('pointerup', ink\.onWinUp\)/);
+  assert.match(app, /window\.removeEventListener\('pointercancel', ink\.onWinCancel\)/);
+  assert.ok(!app.includes("cv.addEventListener('pointermove', inkMove);"), 'pointermove must be bound on window, not duplicated on cv');
+  assert.ok(!app.includes("cv.addEventListener('pointerup', inkUp);"), 'pointerup must be bound on window, not duplicated on cv');
+  assert.ok(!app.includes("cv.addEventListener('pointercancel', inkUp);"), 'pointercancel must be bound on window, not duplicated on cv');
+}
+
+console.log('ALL WEB TESTS PASSED (10/10)');
