@@ -1696,7 +1696,8 @@
     undoStack: [], redoStack: [], gestureBefore: null, gestureChanged: false, lastErase: null,
     touch: null, touchIds: new Set(), momentumRaf: 0, hintText: '', hintTimer: null,
     w: 0, h: 0, dpr: 1, ox: 0, oy: 0, ro: null, bound: false, onResize: null, onBlur: null, onVis: null,
-    onSheetTouchStart: null, onSheetPointerDown: null, onWinMove: null, onWinUp: null, onWinCancel: null
+    onSheetTouchStart: null, onSheetPointerDown: null, onWinMove: null, onWinUp: null, onWinCancel: null,
+    onSheetSelectStart: null, onSheetContextMenu: null, onSelChange: null
   };
   function inkResetInputState() {
     inkStopMomentum();
@@ -1708,6 +1709,17 @@
   }
   function inkIsUiControl(target) {
     return !!(target && target.closest && target.closest('.sheet-head, #inkDock, #inkEraserMenu, #inkSelBar, #zoomResetBtn'));
+  }
+  function inkIsEditable(target) {
+    return !!(target && target.closest && target.closest('input, textarea, [contenteditable="true"]'));
+  }
+  function inkClearSelection() {
+    try {
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+      const sel = window.getSelection && window.getSelection();
+      if (sel && sel.rangeCount) sel.removeAllRanges();
+    } catch (err) { /* ignore */ }
   }
   function inkTapPassThrough(clientX, clientY) {
     const cv = ink.canvas;
@@ -1751,6 +1763,9 @@
     const sheetEl = $('#sheet');
     if (sheetEl && ink.onSheetTouchStart) { sheetEl.removeEventListener('touchstart', ink.onSheetTouchStart, true); ink.onSheetTouchStart = null; }
     if (sheetEl && ink.onSheetPointerDown) { sheetEl.removeEventListener('pointerdown', ink.onSheetPointerDown, true); ink.onSheetPointerDown = null; }
+    if (sheetEl && ink.onSheetSelectStart) { sheetEl.removeEventListener('selectstart', ink.onSheetSelectStart, true); ink.onSheetSelectStart = null; }
+    if (sheetEl && ink.onSheetContextMenu) { sheetEl.removeEventListener('contextmenu', ink.onSheetContextMenu, true); ink.onSheetContextMenu = null; }
+    if (ink.onSelChange) { document.removeEventListener('selectionchange', ink.onSelChange); ink.onSelChange = null; }
     if (ink.onWinMove) { window.removeEventListener('pointermove', ink.onWinMove); ink.onWinMove = null; }
     if (ink.onWinUp) { window.removeEventListener('pointerup', ink.onWinUp); ink.onWinUp = null; }
     if (ink.onWinCancel) { window.removeEventListener('pointercancel', ink.onWinCancel); ink.onWinCancel = null; }
@@ -2049,6 +2064,7 @@
 
   function inkDown(e) {
     if (!ink.active || !ink.canvas) return;
+    inkClearSelection();
     if (e.pointerType === 'touch') {
       /* 手指只负责滑纸：笔工具下由脚本滚动，不写字、不点选项 */
       e.preventDefault();
@@ -2456,6 +2472,7 @@
     ink.touch = null;
     ink.touchIds.clear();
     if (on) {
+      inkClearSelection();
       inkApplyPaper();
       const card = $('#sheetBody .card');
       const cw = card ? card.getBoundingClientRect().width : sheet.getBoundingClientRect().width - 32;
@@ -2599,12 +2616,18 @@
     const sheet = $('#sheet');
     if (sheet && ink.onSheetTouchStart) sheet.removeEventListener('touchstart', ink.onSheetTouchStart, true);
     if (sheet && ink.onSheetPointerDown) sheet.removeEventListener('pointerdown', ink.onSheetPointerDown, true);
+    if (sheet && ink.onSheetSelectStart) sheet.removeEventListener('selectstart', ink.onSheetSelectStart, true);
+    if (sheet && ink.onSheetContextMenu) sheet.removeEventListener('contextmenu', ink.onSheetContextMenu, true);
+    if (ink.onSelChange) document.removeEventListener('selectionchange', ink.onSelChange);
     if (ink.onWinMove) window.removeEventListener('pointermove', ink.onWinMove);
     if (ink.onWinUp) window.removeEventListener('pointerup', ink.onWinUp);
     if (ink.onWinCancel) window.removeEventListener('pointercancel', ink.onWinCancel);
     ink.onSheetTouchStart = (e) => {
       if (!ink.active || !ink.canvas || inkIsUiControl(e.target)) return;
-      if (touchListHasStylus(e.changedTouches)) e.preventDefault();
+      inkClearSelection();
+      const isStylus = touchListHasStylus(e.changedTouches);
+      const allowZoomOut = isViewportZoomed() && countDirectTouches(e.touches) >= 2;
+      if (isStylus || (e.target === cv && !allowZoomOut)) e.preventDefault();
     };
     ink.onSheetPointerDown = (e) => {
       if (!ink.active || !ink.canvas || e.pointerType !== 'pen' || inkIsUiControl(e.target)) return;
@@ -2615,13 +2638,28 @@
         inkDown(e);
       }
     };
+    ink.onSheetSelectStart = (e) => {
+      if (!ink.active || inkIsEditable(e.target)) return;
+      e.preventDefault();
+      inkClearSelection();
+    };
+    ink.onSheetContextMenu = (e) => {
+      if (!ink.active || inkIsEditable(e.target)) return;
+      e.preventDefault();
+    };
+    ink.onSelChange = () => {
+      if (ink.active) inkClearSelection();
+    };
     ink.onWinMove = inkMove;
     ink.onWinUp = inkUp;
     ink.onWinCancel = inkUp;
     if (sheet) {
       sheet.addEventListener('touchstart', ink.onSheetTouchStart, { capture: true, passive: false });
       sheet.addEventListener('pointerdown', ink.onSheetPointerDown, { capture: true });
+      sheet.addEventListener('selectstart', ink.onSheetSelectStart, { capture: true });
+      sheet.addEventListener('contextmenu', ink.onSheetContextMenu, { capture: true });
     }
+    document.addEventListener('selectionchange', ink.onSelChange);
     window.addEventListener('pointermove', ink.onWinMove, { passive: false });
     window.addEventListener('pointerup', ink.onWinUp);
     window.addEventListener('pointercancel', ink.onWinCancel);

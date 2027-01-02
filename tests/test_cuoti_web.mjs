@@ -87,7 +87,7 @@ function read(rel) {
 // 5. sw.js version & network-first JS/CSS rules
 {
   const sw = read('sw.js');
-  assert.match(sw, /const CACHE = 'cuoti-2027-01-02-v14'/);
+  assert.match(sw, /const CACHE = 'cuoti-2027-01-02-v15'/);
   assert.match(sw, /req\.destination === 'script' \|\| req\.destination === 'style'/);
   assert.match(sw, /fetch\(req\)\.then\(\(res\) =>/);
 }
@@ -107,7 +107,7 @@ function read(rel) {
 // 7. index.html version & swUpdateBar
 {
   const html = read('index.html');
-  assert.match(html, /id="appVer">v1\.2\.12</);
+  assert.match(html, /id="appVer">v1\.2\.13</);
   assert.match(html, /id="swUpdateBar"/);
 }
 
@@ -167,4 +167,24 @@ function read(rel) {
   assert.ok(!app.includes("cv.addEventListener('pointercancel', inkUp);"), 'pointercancel must be bound on window, not duplicated on cv');
 }
 
-console.log('ALL WEB TESTS PASSED (10/10)');
+// 11. iOS ink mode text selection & system callout prevention
+{
+  const css = read('styles.css');
+  const app = read('js/app.js');
+  assert.match(css, /\.exam-opt\s*\{[^}]*-webkit-user-select:\s*none;/);
+  assert.match(css, /body\.ink-full-on,/);
+  assert.match(css, /\.sheet-wrap\.ink-full \.sheet \*\s*\{/);
+  assert.match(css, /-webkit-touch-callout:\s*none;/);
+  assert.match(css, /-webkit-user-drag:\s*none;/);
+  assert.match(app, /function inkIsEditable\(/);
+  assert.match(app, /function inkClearSelection\(/);
+  assert.match(app, /ink\.onSheetSelectStart =/);
+  assert.match(app, /ink\.onSheetContextMenu =/);
+  assert.match(app, /ink\.onSelChange =/);
+  assert.match(app, /e\.target === cv && !allowZoomOut/);
+  assert.match(app, /sheetEl\.removeEventListener\('selectstart', ink\.onSheetSelectStart, true\)/);
+  assert.match(app, /sheetEl\.removeEventListener\('contextmenu', ink\.onSheetContextMenu, true\)/);
+  assert.match(app, /document\.removeEventListener\('selectionchange', ink\.onSelChange\)/);
+}
+
+console.log('ALL WEB TESTS PASSED (11/11)');

@@ -318,6 +318,7 @@ a { color: var(--blue); text-decoration: none; }
   background: var(--card); color: var(--text);
   border-radius: 12px; padding: 12px 14px;
   font-size: 15px; line-height: 1.55;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   transition: background .12s ease, border-color .12s ease, opacity .12s ease;
 }
 .exam-opt .letter {
@@ -421,6 +422,20 @@ a { color: var(--blue); text-decoration: none; }
   background-image: radial-gradient(circle, rgba(122, 142, 174, .30) 1px, transparent 1.2px);
   background-size: 22px 22px;
   box-shadow: 0 0 0 1px rgba(30, 48, 80, .06), 0 18px 50px rgba(30, 48, 80, .10);
+}
+body.ink-full-on,
+.sheet-wrap.ink-full,
+.sheet-wrap.ink-full .sheet,
+.sheet-wrap.ink-full .sheet * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+.sheet-wrap.ink-full input,
+.sheet-wrap.ink-full textarea {
+  -webkit-user-select: text;
+  user-select: text;
 }
 .sheet-wrap.ink-full.ink-paper-beige .scrim { background: #E8DFCC; }
 .sheet-wrap.ink-full.ink-paper-beige .sheet {
